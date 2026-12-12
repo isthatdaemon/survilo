@@ -4087,6 +4087,7 @@ export default function App() {
           </div>
         </div>
       )}
+    
 
       {/* GDPR Privacy Policy Modal */}
       {showGdprModal && (
