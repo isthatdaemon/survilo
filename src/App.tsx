@@ -27,6 +27,8 @@ import {
   Share2,
   ImagePlus,
   Youtube,
+  ShieldCheck,
+  Clock,
 } from 'lucide-react';
 
 type Tab = 'about' | 'register' | 'tree' | 'profile';
@@ -58,6 +60,8 @@ interface Letter {
   createdAt: string;
   youtubeUrl?: string;
   photoDataUrl?: string;
+  senderUserId?: string;
+  senderEmail?: string;
 }
 
 function extractYoutubeId(url: string): string | null {
@@ -129,6 +133,7 @@ interface UserTree {
   email: string;
   treeDesign: TreeDesignId;
   letters: Letter[];
+  sentLettersCount?: number;
 }
 
 const STORAGE_KEY = 'natvra_ge_trees_v2';
@@ -633,6 +638,19 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [gdprAccepted, setGdprAccepted] = useState(false);
+  const [showGdprModal, setShowGdprModal] = useState(false);
+  const [countdown, setCountdown] = useState(() => {
+    const now = new Date();
+    const target = new Date(now.getFullYear(), 11, 25, 0, 0, 0).getTime();
+    const diff = Math.max(0, target - now.getTime());
+    return {
+      days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+      hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
+      minutes: Math.floor((diff / (1000 * 60)) % 60),
+      seconds: Math.floor((diff / 1000) % 60),
+    };
+  });
   const [selectedDesign, setSelectedDesign] = useState<TreeDesignId>('classic');
   const [regError, setRegError] = useState('');
   const [newlyRegisteredCode, setNewlyRegisteredCode] = useState<string | null>(null);
@@ -704,6 +722,8 @@ export default function App() {
           createdAt: String(l.created_at || '').slice(0, 10),
           youtubeUrl: l.youtube_url || undefined,
           photoDataUrl: l.photo_url || undefined,
+          senderUserId: l.sender_user_id || undefined,
+          senderEmail: l.sender_email || undefined,
         });
       }
 
@@ -728,10 +748,44 @@ export default function App() {
             email: t.email || next[c]?.email || '',
             treeDesign: (t.tree_design as TreeDesignId) || next[c]?.treeDesign || 'classic',
             letters: lRes.ok ? remoteLetters : (next[c]?.letters || []),
+            sentLettersCount: typeof t.sent_letters_count === 'number' ? t.sent_letters_count : next[c]?.sentLettersCount,
           };
         }
         return next;
       });
+
+      if (authUser) {
+        let userSentCount: number | null = null;
+        if (!specificCode && lRes.ok) {
+          userSentCount = dbLetters.filter(
+            (l) =>
+              (l.sender_user_id && l.sender_user_id === authUser.id) ||
+              (l.sender_email && String(l.sender_email).toLowerCase() === authUser.email.toLowerCase())
+          ).length;
+        } else {
+          try {
+            const uRes = await fetch(
+              `${SUPABASE_URL}/rest/v1/letters?or=(sender_user_id.eq.${encodeURIComponent(authUser.id)},sender_email.eq.${encodeURIComponent(authUser.email)})&select=id`,
+              { headers }
+            );
+            if (uRes.ok) {
+              const uRows = await uRes.json();
+              if (Array.isArray(uRows)) userSentCount = uRows.length;
+            }
+          } catch {}
+        }
+        const ownTreeRow = dbTrees.find((t) => (t.code || '').toUpperCase() === authUser.treeCode.toUpperCase());
+        const treeSentCol = ownTreeRow && typeof ownTreeRow.sent_letters_count === 'number' ? ownTreeRow.sent_letters_count : null;
+        const resolvedCount = userSentCount !== null
+          ? (treeSentCol !== null ? Math.max(userSentCount, treeSentCol) : userSentCount)
+          : treeSentCol;
+        if (resolvedCount !== null) {
+          setSentCountsByUser((prev) => ({
+            ...prev,
+            [authUser.id]: resolvedCount,
+          }));
+        }
+      }
     } catch {}
   };
 
@@ -758,6 +812,23 @@ export default function App() {
       }
     }, 40);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const updateTimer = () => {
+      const now = new Date();
+      const target = new Date(now.getFullYear(), 11, 25, 0, 0, 0).getTime();
+      const diff = Math.max(0, target - now.getTime());
+      setCountdown({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
+        minutes: Math.floor((diff / (1000 * 60)) % 60),
+        seconds: Math.floor((diff / 1000) % 60),
+      });
+    };
+    updateTimer();
+    const timer = setInterval(updateTimer, 1000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -875,6 +946,10 @@ export default function App() {
     }
     if (password.length < 6) {
       setRegError(tr('პაროლი უნდა შეიცავდეს მინიმუმ 6 სიმბოლოს.', 'Password must be at least 6 characters.'));
+      return;
+    }
+    if (!gdprAccepted) {
+      setRegError(tr('გთხოვ დაეთანხმო კონფიდენციალურობის პოლიტიკას (GDPR).', 'Please accept the Privacy Policy (GDPR).'));
       return;
     }
 
@@ -1119,6 +1194,45 @@ export default function App() {
       setWriteError(tr('საკუთარ ნაძვის ხეზე წერილის დამატება დაუშვებელია.', 'You cannot leave a letter on your own tree.'));
       return;
     }
+    if (authUser) {
+      const alreadyLocal = trees[normalizedCode]?.letters.some(
+        (l) =>
+          (l.senderUserId && l.senderUserId === authUser.id) ||
+          (l.senderEmail && l.senderEmail.toLowerCase() === authUser.email.toLowerCase())
+      );
+      if (alreadyLocal) {
+        setWriteError(
+          tr(
+            'ამ ნაძვის ხეზე უკვე დაწერილი გაქვს წერილი (1 მომხმარებელი = 1 წერილი).',
+            'You have already written a letter on this tree (1 letter per tree).'
+          )
+        );
+        return;
+      }
+      try {
+        const dupRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/letters?tree_code=eq.${encodeURIComponent(normalizedCode)}&or=(sender_user_id.eq.${encodeURIComponent(authUser.id)},sender_email.eq.${encodeURIComponent(authUser.email)})&select=id`,
+          {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            },
+          }
+        );
+        if (dupRes.ok) {
+          const dupRows = await dupRes.json();
+          if (Array.isArray(dupRows) && dupRows.length > 0) {
+            setWriteError(
+              tr(
+                'ამ ნაძვის ხეზე უკვე დაწერილი გაქვს წერილი (1 მომხმარებელი = 1 წერილი).',
+                'You have already written a letter on this tree (1 letter per tree).'
+              )
+            );
+            return;
+          }
+        }
+      } catch {}
+    }
     if (!trees[normalizedCode]) {
       setWriteError(tr('ამ კოდით ნაძვის ხე ვერ მოიძებნა. სცადე NATVRA-2026.', 'No tree found with this code. Try NATVRA-2026.'));
       return;
@@ -1160,6 +1274,8 @@ export default function App() {
       createdAt: new Date().toISOString().slice(0, 10),
       youtubeUrl: trimmedYt || undefined,
       photoDataUrl: photoDataUrl || undefined,
+      senderUserId: authUser?.id,
+      senderEmail: authUser?.email,
     };
 
     try {
@@ -1196,6 +1312,8 @@ export default function App() {
         ...basePayload,
         youtube_url: newLetter.youtubeUrl || null,
         photo_url: newLetter.photoDataUrl || null,
+        sender_user_id: authUser?.id || null,
+        sender_email: authUser?.email || null,
       };
       let lRes = await fetch(`${SUPABASE_URL}/rest/v1/letters`, {
         method: 'POST',
@@ -1210,7 +1328,7 @@ export default function App() {
       if (!lRes.ok) {
         const errBody = await lRes.json().catch(() => ({}));
         const errMsg = String(errBody?.message || '');
-        if (errMsg.includes('youtube_url') || errMsg.includes('photo_url')) {
+        if (errMsg.includes('youtube_url') || errMsg.includes('photo_url') || errMsg.includes('sender_user_id') || errMsg.includes('sender_email')) {
           lRes = await fetch(`${SUPABASE_URL}/rest/v1/letters`, {
             method: 'POST',
             headers: {
@@ -1240,10 +1358,24 @@ export default function App() {
         letters: [...prev[normalizedCode].letters, newLetter],
       },
     }));
+    const nextSentCount = (sentCountsByUser[sentCountKey] || 0) + 1;
     setSentCountsByUser((prev) => ({
       ...prev,
-      [sentCountKey]: (prev[sentCountKey] || 0) + 1,
+      [sentCountKey]: nextSentCount,
     }));
+    if (authUser) {
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/trees?code=eq.${encodeURIComponent(authUser.treeCode)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({ sent_letters_count: nextSentCount }),
+        });
+      } catch {}
+    }
 
     setMessage('');
     setSenderName('');
@@ -1488,9 +1620,19 @@ export default function App() {
               alt="საახალწლო დეკორაცია"
               className="hidden sm:block absolute -top-2 -right-2 w-28 h-28 object-contain pointer-events-none drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)] opacity-95"
             />
-            <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full bg-red-950/60 border border-red-500/30 text-red-300 text-xs font-semibold">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{tr('წერილები გაიხსნება 25 დეკემბერს', 'Letters unlock on December 25')}</span>
+            <div className="flex flex-wrap items-center gap-2 self-start">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-950/60 border border-red-500/30 text-red-300 text-xs font-semibold">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{tr('წერილები გაიხსნება 25 დეკემბერს', 'Letters unlock on December 25')}</span>
+              </div>
+              {!isDec25OrLater && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#161F3D]/90 border border-amber-400/35 text-amber-200 text-xs font-mono font-semibold">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>
+                    {String(countdown.days).padStart(2, '0')} {tr('დღე', 'd')} : {String(countdown.hours).padStart(2, '0')} {tr('სთ', 'h')} : {String(countdown.minutes).padStart(2, '0')} {tr('წთ', 'm')} : {String(countdown.seconds).padStart(2, '0')} {tr('წმ', 's')}
+                  </span>
+                </div>
+              )}
             </div>
 
             <h1 className="text-xl sm:text-3xl font-bold text-white leading-tight">
@@ -1693,6 +1835,28 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+
+                  {authMode === 'register' && (
+                    <div className="flex items-start gap-2 pt-0.5">
+                      <input
+                        id="gdpr-consent"
+                        type="checkbox"
+                        checked={gdprAccepted}
+                        onChange={(e) => setGdprAccepted(e.target.checked)}
+                        className="mt-0.5 rounded border-white/20 bg-[#0B1022] text-red-600 focus:ring-red-500 cursor-pointer"
+                      />
+                      <label htmlFor="gdpr-consent" className="text-[11px] text-slate-300 leading-snug cursor-pointer">
+                        {tr('ვეთანხმები', 'I agree to the')}{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowGdprModal(true)}
+                          className="text-amber-300 hover:text-amber-200 underline font-semibold"
+                        >
+                          {tr('კონფიდენციალურობის პოლიტიკას (GDPR)', 'Privacy Policy (GDPR)')}
+                        </button>
+                      </label>
+                    </div>
+                  )}
 
                   {regError && (
                     <p className="text-[11px] text-red-300 font-medium bg-red-950/60 border border-red-500/30 px-2.5 py-1.5 rounded-lg">
@@ -1992,10 +2156,34 @@ export default function App() {
                     </div>
                   </div>
 
+                  {!isDec25OrLater && (
+                    <div className="p-2.5 rounded-xl bg-[#161F3D]/85 border border-amber-400/25 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{tr('გახსნამდე დარჩენილი დრო', 'Time until unlock')}</span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5 text-center">
+                        {[
+                          { val: countdown.days, label: tr('დღე', 'Days') },
+                          { val: countdown.hours, label: tr('საათი', 'Hrs') },
+                          { val: countdown.minutes, label: tr('წუთი', 'Min') },
+                          { val: countdown.seconds, label: tr('წამი', 'Sec') },
+                        ].map((unit) => (
+                          <div key={unit.label} className="rounded-lg bg-[#0B1022]/90 border border-white/10 py-1.5 px-1">
+                            <div className="text-sm sm:text-base font-bold font-mono text-white leading-none">
+                              {String(unit.val).padStart(2, '0')}
+                            </div>
+                            <div className="text-[9px] text-slate-400 mt-0.5">{unit.label}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="p-3 rounded-xl border border-white/15 bg-[#161F3D]/85 flex flex-col gap-2">
                     <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
                       <span>{tr('სტატუსი', 'Status')}</span>
-                      <span className={isDec25OrLater ? 'text-green-600' : 'text-red-400'}>
+                      <span className={isDec25OrLater ? 'text-emerald-400' : 'text-red-400'}>
                         {isDec25OrLater ? tr('გახსნილია', 'Unlocked') : tr('დახურულია 25 დეკემბრამდე', 'Locked until Dec 25')}
                       </span>
                     </div>
@@ -2024,6 +2212,14 @@ export default function App() {
                       <p className="mt-1 text-[11px] text-slate-300 bg-[#0B1022]/70 border border-white/10 rounded-lg px-2.5 py-2 leading-snug">
                         {tr('ეს შენი ნაძვის ხეა — დააკოპირე ლინკი და გაუგზავნე მეგობრებს წერილების მისაღებად.', 'This is your tree — copy your link and share it with friends to receive letters.')}
                       </p>
+                    ) : authUser && activeTree.letters.some(
+                      (l) =>
+                        (l.senderUserId && l.senderUserId === authUser.id) ||
+                        (l.senderEmail && l.senderEmail.toLowerCase() === authUser.email.toLowerCase())
+                    ) ? (
+                      <div className="mt-1 text-[11px] text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 rounded-lg px-2.5 py-2 leading-snug font-medium text-center">
+                        {tr('ამ ნაძვის ხეზე უკვე დაწერილი გაქვს წერილი (1/1)', 'You already left a letter on this tree (1/1)')}
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -2320,6 +2516,103 @@ export default function App() {
                 <span>{tr('გაგზავნა და ნაძვის ხეზე მიმაგრება', 'Send & Hang on Tree')}</span>
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Floating GDPR Policy Trigger */}
+      <button
+        type="button"
+        onClick={() => setShowGdprModal(true)}
+        className="fixed bottom-2.5 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0A0F22]/85 hover:bg-[#161F3D] border border-white/15 text-[10px] font-semibold text-slate-300 hover:text-white backdrop-blur-md transition-colors shadow"
+      >
+        <ShieldCheck className="w-3 h-3 text-emerald-400" />
+        <span>GDPR</span>
+      </button>
+
+      {/* GDPR Privacy Policy Modal */}
+      {showGdprModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setShowGdprModal(false)}
+        >
+          <div
+            style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }}
+            className="animate-natvra-modal w-full max-w-lg max-h-[88dvh] overflow-y-auto bg-[#0A0F22] border border-amber-400/40 rounded-2xl shadow-2xl text-slate-100 p-5 sm:p-6 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowGdprModal(false)}
+              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              aria-label="დახურვა"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-950/60 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  {tr('კონფიდენციალურობის პოლიტიკა (GDPR)', 'Privacy Policy (GDPR)')}
+                </h3>
+                <p className="text-[11px] text-slate-400">ნატვრა • Natvra.GE</p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-2.5 text-xs text-slate-200 leading-relaxed">
+              <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                <div className="font-bold text-amber-300 mb-1">
+                  {tr('1. რა მონაცემებს ვაგროვებთ', '1. Data We Collect')}
+                </div>
+                <p className="text-slate-300">
+                  {tr(
+                    'რეგისტრაციისას მითითებული სახელი, გვარი, ელ.ფოსტა, არჩეული ნაძვის ხის დიზაინი და თქვენ მიერ გაგზავნილი წერილები/საჩუქრები.',
+                    'Your first name, last name, email address, selected tree design, and the letters/gifts you send.'
+                  )}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                <div className="font-bold text-amber-300 mb-1">
+                  {tr('2. მონაცემთა დამუშავების მიზანი', '2. Purpose of Processing')}
+                </div>
+                <p className="text-slate-300">
+                  {tr(
+                    'მონაცემები გამოიყენება მხოლოდ თქვენი პერსონალური ნაძვის ხის შესაქმნელად, წერილების გასაგზავნად, გაგზავნილი წერილების რაოდენობის დასათვლელად და ახალი დიზაინების გასახსნელად.',
+                    'Data is used solely to create your personal tree, deliver letters, count sent letters, and unlock new designs.'
+                  )}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                <div className="font-bold text-amber-300 mb-1">
+                  {tr('3. შენახვა და უსაფრთხოება', '3. Storage & Security')}
+                </div>
+                <p className="text-slate-300">
+                  {tr(
+                    'მონაცემები ინახება Supabase-ის დაცულ სერვერებზე. ინფორმაცია არ გადაეცემა მესამე პირებს და არ გამოიყენება სარეკლამო მიზნებისთვის. 25 დეკემბრამდე წერილების შიგთავსი დალუქულია.',
+                    'Data is stored securely on Supabase servers, never shared with third parties, and never used for advertising. Letter contents stay sealed until Dec 25.'
+                  )}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                <div className="font-bold text-amber-300 mb-1">
+                  {tr('4. თქვენი უფლებები (GDPR)', '4. Your GDPR Rights')}
+                </div>
+                <p className="text-slate-300">
+                  {tr(
+                    'თქვენ გაქვთ უფლება მოითხოვოთ თქვენი პერსონალური მონაცემების ნახვა, შესწორება ან სრული წაშლა ნებისმიერ დროს.',
+                    'You have the right to request access, correction, or complete deletion of your personal data at any time.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGdprModal(false)}
+              className="mt-4 w-full py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors"
+            >
+              {tr('გასაგებია', 'Got it')}
+            </button>
           </div>
         </div>
       )}
