@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import {
   Gift,
   Snowflake,
@@ -2194,6 +2195,7 @@ export default function App() {
           <span>{toast}</span>
         </div>
       )}
+      <Analytics />
     </div>
   );
 }
