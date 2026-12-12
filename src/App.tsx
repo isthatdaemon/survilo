@@ -29,10 +29,33 @@ import {
   Youtube,
   ShieldCheck,
   Clock,
+  Menu,
+  ShieldAlert,
+  Ban,
+  Wrench,
+  Power,
+  RefreshCw,
+  Trash2,
+  KeyRound,
+  CheckCircle2,
+  AlertTriangle,
+  Download,
+  Image as ImageIcon,
+  MessageSquare,
+  Plus,
 } from 'lucide-react';
 
-type Tab = 'about' | 'register' | 'tree' | 'profile';
-type AuthMode = 'register' | 'login';
+type Tab = 'about' | 'register' | 'tree' | 'profile' | 'admin';
+type SiteStatus = 'open' | 'maintenance' | 'closed';
+
+interface SiteSettings {
+  status: SiteStatus;
+  message: string;
+  registrationOpen: boolean;
+  lettersOpen: boolean;
+  forceUnlockDec25: boolean;
+}
+type AuthMode = 'register' | 'login' | 'forgot';
 type Lang = 'ka' | 'en';
 
 interface AuthUser {
@@ -48,6 +71,28 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const AUTH_STORAGE_KEY = 'natvra_ge_auth_user_v1';
 const LANG_STORAGE_KEY = 'natvra_ge_lang_v1';
 const SENT_COUNTS_STORAGE_KEY = 'natvra_ge_sent_counts_v1';
+const ADMIN_EMAIL = 'gerlianidemetre@gmail.com';
+const SITE_SETTINGS_STORAGE_KEY = 'survilo_site_settings_v1';
+const BANNED_EMAILS_STORAGE_KEY = 'survilo_banned_emails_v1';
+const FLAGGED_WORDS_STORAGE_KEY = 'survilo_flagged_words_v1';
+const DEFAULT_FLAGGED_WORDS: string[] = [
+  'ყლე', 'მუტელი', 'ბოზი', 'დედამოტყნული', 'შეჩემა', 'ნაბიჭვარი',
+  'ჩათლახი', 'სირ', 'იდიოტი', 'დებილი', 'მათხოვარი', 'ნაძირალა',
+  'fuck', 'shit', 'bitch', 'asshole', 'bastard', 'slut', 'whore', 'idiot', 'moron',
+];
+
+function findFlaggedWords(text: string, words: string[]): string[] {
+  const hay = (text || '').toLowerCase();
+  if (!hay.trim()) return [];
+  const matched: string[] = [];
+  for (const w of words) {
+    const clean = w.trim().toLowerCase();
+    if (clean && hay.includes(clean) && !matched.includes(w.trim())) {
+      matched.push(w.trim());
+    }
+  }
+  return matched;
+}
 type TreeDesignId = 'classic' | 'nordic' | 'geometric' | 'starlight';
 type GiftType = 'snowflake' | 'ornament' | 'candy' | 'other' | 'bell' | 'angel' | 'reindeer' | 'crown';
 
@@ -148,7 +193,6 @@ const ROOM_BG = '/assets/room-bg.jpg';
 const ABOUT_DECOR = '/assets/decor-bells.png';
 const BRAND_LOGO = '/assets/logo.png';
 const NIGHT_VILLAGE_BG = '/assets/village-bg.jpg';
-const CARD_FRAME_BG = '/assets/card-frame.jpg';
 const SOUND_ON_ICON = '/assets/sound-on.png';
 const SOUND_OFF_ICON = '/assets/sound-off.png';
 const BG_MUSIC_URL = '/assets/christmas-bg-loop.mp3';
@@ -544,6 +588,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<Tab>(() => (initialUrlTree ? 'tree' : 'about'));
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentTreeCode, setCurrentTreeCode] = useState<string>(() => initialUrlTree || 'NATVRA-2026');
   const [codeInput, setCodeInput] = useState<string>(() => initialUrlTree || 'NATVRA-2026');
   const [treePage, setTreePage] = useState<number>(0);
@@ -616,6 +661,62 @@ export default function App() {
   });
   const [authMode, setAuthMode] = useState<AuthMode>('register');
   const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [pendingVerification, setPendingVerification] = useState<{
+    email: string;
+    firstName: string;
+    lastName: string;
+    treeDesign: TreeDesignId;
+    userId: string;
+  } | null>(null);
+  const [verificationCode, setVerificationCode] = useState<string>('');
+  const [verificationError, setVerificationError] = useState<string>('');
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => {
+    try {
+      const saved = localStorage.getItem(SITE_SETTINGS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      status: 'open',
+      message: '',
+      registrationOpen: true,
+      lettersOpen: true,
+      forceUnlockDec25: false,
+    };
+  });
+  const [bannedEmails, setBannedEmails] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(BANNED_EMAILS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+  const [adminSearch, setAdminSearch] = useState<string>('');
+  const [flaggedWords, setFlaggedWords] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(FLAGGED_WORDS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return DEFAULT_FLAGGED_WORDS;
+  });
+  const [newFlaggedWord, setNewFlaggedWord] = useState('');
+  const [adminInspectTreeCode, setAdminInspectTreeCode] = useState<string | null>(null);
+  const [adminFilterFlaggedOnly, setAdminFilterFlaggedOnly] = useState(false);
+
+  // Password Recovery State
+  const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+  const [newRecoveryPassword, setNewRecoveryPassword] = useState('');
+  const [confirmRecoveryPassword, setConfirmRecoveryPassword] = useState('');
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+
+  // Social Share Image Modal State
+  const [shareImageCode, setShareImageCode] = useState<string | null>(null);
+  const [shareImageDataUrl, setShareImageDataUrl] = useState<string | null>(null);
+  const [shareImageBusy, setShareImageBusy] = useState(false);
   const [sentCountsByUser, setSentCountsByUser] = useState<Record<string, number>>(() => {
     try {
       const saved = localStorage.getItem(SENT_COUNTS_STORAGE_KEY);
@@ -698,13 +799,38 @@ export default function App() {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
       };
-      const [tRes, lRes] = await Promise.all([
+      const [tRes, lRes, sRes] = await Promise.all([
         fetch(treeQuery, { headers }),
         fetch(letterQuery, { headers }),
+        fetch(`${SUPABASE_URL}/rest/v1/site_settings?id=eq.1&select=*`, { headers }),
       ]);
+      if (sRes.ok) {
+        const sRows: any[] = await sRes.json().catch(() => []);
+        if (Array.isArray(sRows) && sRows.length > 0) {
+          const row = sRows[0];
+          setSiteSettings({
+            status: (row.status as SiteStatus) || 'open',
+            message: row.message || '',
+            registrationOpen: row.registration_open !== false,
+            lettersOpen: row.letters_open !== false,
+            forceUnlockDec25: Boolean(row.force_unlock_dec25),
+          });
+          if (Array.isArray(row.flagged_words)) {
+            setFlaggedWords(row.flagged_words);
+          }
+        }
+      }
       if (!tRes.ok) return;
       const dbTrees: any[] = await tRes.json();
       const dbLetters: any[] = lRes.ok ? await lRes.json() : [];
+
+      if (!specificCode && Array.isArray(dbTrees)) {
+        const bannedFromDb = dbTrees
+          .filter((t) => Boolean(t.is_banned))
+          .map((t) => String(t.email || '').trim().toLowerCase())
+          .filter((e) => e && e !== ADMIN_EMAIL);
+        setBannedEmails(bannedFromDb);
+      }
 
       if (!Array.isArray(dbTrees) || dbTrees.length === 0) return;
 
@@ -794,10 +920,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'tree' || activeTab === 'profile') {
+    if (activeTab === 'admin') {
+      syncFromSupabase();
+    } else if (activeTab === 'tree' || activeTab === 'profile') {
       syncFromSupabase(currentTreeCode);
     }
   }, [activeTab, currentTreeCode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FLAGGED_WORDS_STORAGE_KEY, JSON.stringify(flaggedWords));
+    } catch {}
+  }, [flaggedWords]);
 
   useEffect(() => {
     const start = Date.now();
@@ -837,12 +971,161 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const isDec25OrLater = useMemo(() => {
-    const now = new Date();
-    return now.getMonth() === 11 && now.getDate() >= 25;
+  const isAdmin = !!authUser && authUser.email.trim().toLowerCase() === ADMIN_EMAIL;
+  const isCurrentUserBanned = !!authUser && !isAdmin && bannedEmails.includes(authUser.email.trim().toLowerCase());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(siteSettings));
+    } catch {}
+  }, [siteSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BANNED_EMAILS_STORAGE_KEY, JSON.stringify(bannedEmails));
+    } catch {}
+  }, [bannedEmails]);
+
+  useEffect(() => {
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const queryParams = new URLSearchParams(search);
+    const accessToken = hashParams.get('access_token');
+    const tokenHash = queryParams.get('token_hash');
+    const verifyType = hashParams.get('type') || queryParams.get('type');
+
+    if (accessToken && verifyType === 'recovery') {
+      setRecoveryToken(accessToken);
+      setShowRecoveryModal(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (tokenHash && verifyType === 'recovery') {
+      (async () => {
+        try {
+          const vRes = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: SUPABASE_ANON_KEY,
+            },
+            body: JSON.stringify({ token_hash: tokenHash, type: 'recovery' }),
+          });
+          if (vRes.ok) {
+            const data = await vRes.json();
+            if (data.access_token) {
+              setRecoveryToken(data.access_token);
+              setShowRecoveryModal(true);
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }
+        } catch {}
+      })();
+    } else if (accessToken && (verifyType === 'signup' || verifyType === 'email')) {
+      (async () => {
+        try {
+          const uRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${accessToken}`,
+            },
+          });
+          if (uRes.ok) {
+            const u = await uRes.json();
+            const uEmail = (u.email || '').trim();
+            const fName = u.user_metadata?.first_name || 'მომხმარებელი';
+            const lName = u.user_metadata?.last_name || '';
+            const tDesign = (u.user_metadata?.tree_design as TreeDesignId) || 'classic';
+            const code = generateUniqueCode();
+            const newTree: UserTree = {
+              code,
+              firstName: fName,
+              lastName: lName,
+              email: uEmail,
+              treeDesign: tDesign,
+              letters: [],
+            };
+            try {
+              await fetch(`${SUPABASE_URL}/rest/v1/trees`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  apikey: SUPABASE_ANON_KEY,
+                  Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                  Prefer: 'return=minimal',
+                },
+                body: JSON.stringify({
+                  code,
+                  user_id: u.id,
+                  first_name: fName,
+                  last_name: lName,
+                  email: uEmail,
+                  tree_design: tDesign,
+                }),
+              });
+            } catch {}
+            setTrees((prev) => ({ ...prev, [code]: newTree }));
+            setAuthUser({ id: u.id, email: uEmail, firstName: fName, lastName: lName, treeCode: code });
+            setPendingVerification(null);
+            setNewlyRegisteredCode(code);
+            setCurrentTreeCode(code);
+            setCodeInput(code);
+            setActiveTab('register');
+            window.history.replaceState({}, '', window.location.pathname);
+            setToast(tr('ელ.ფოსტა წარმატებით დადასტურდა!', 'Email verified successfully!'));
+          }
+        } catch {}
+      })();
+    } else if (tokenHash && (verifyType === 'signup' || verifyType === 'email')) {
+      (async () => {
+        try {
+          const vRes = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: SUPABASE_ANON_KEY,
+            },
+            body: JSON.stringify({ token_hash: tokenHash, type: verifyType }),
+          });
+          if (vRes.ok) {
+            const data = await vRes.json();
+            const u = data.user;
+            if (u) {
+              const uEmail = (u.email || '').trim();
+              const fName = u.user_metadata?.first_name || 'მომხმარებელი';
+              const lName = u.user_metadata?.last_name || '';
+              const tDesign = (u.user_metadata?.tree_design as TreeDesignId) || 'classic';
+              const code = generateUniqueCode();
+              setTrees((prev) => ({
+                ...prev,
+                [code]: { code, firstName: fName, lastName: lName, email: uEmail, treeDesign: tDesign, letters: [] },
+              }));
+              setAuthUser({ id: u.id, email: uEmail, firstName: fName, lastName: lName, treeCode: code });
+              setPendingVerification(null);
+              setNewlyRegisteredCode(code);
+              setCurrentTreeCode(code);
+              setCodeInput(code);
+              setActiveTab('register');
+              window.history.replaceState({}, '', window.location.pathname);
+              setToast(tr('ელ.ფოსტა წარმატებით დადასტურდა!', 'Email verified successfully!'));
+            }
+          }
+        } catch {}
+      })();
+    }
   }, []);
 
+  const isDec25OrLater = useMemo(() => {
+    if (siteSettings.forceUnlockDec25) return true;
+    const now = new Date();
+    return now.getMonth() === 11 && now.getDate() >= 25;
+  }, [siteSettings.forceUnlockDec25]);
+
   const activeTree = trees[currentTreeCode.trim().toUpperCase()] || null;
+  const isActiveTreeOwner = !!authUser && !!activeTree && (
+    activeTree.code.toUpperCase() === authUser.treeCode.toUpperCase() ||
+    (!!activeTree.email && activeTree.email.trim().toLowerCase() === authUser.email.trim().toLowerCase())
+  );
+  const canReadActiveTreeLetters = isAdmin || (isDec25OrLater && isActiveTreeOwner);
   const recipientTree = trees[recipientCode.trim().toUpperCase()] || null;
   const totalTreePages = activeTree ? Math.max(1, Math.ceil(activeTree.letters.length / PAGE_SIZE)) : 1;
   const safeTreePage = Math.min(treePage, totalTreePages - 1);
@@ -936,8 +1219,24 @@ export default function App() {
     e.preventDefault();
     setRegError('');
 
+    if (!siteSettings.registrationOpen && email.trim().toLowerCase() !== ADMIN_EMAIL) {
+      setRegError(tr('რეგისტრაცია დროებით შეჩერებულია ადმინისტრაციის მიერ.', 'Registration is temporarily closed by administration.'));
+      return;
+    }
+    if (bannedEmails.includes(email.trim().toLowerCase())) {
+      setRegError(tr('ეს ელ.ფოსტა დაბლოკილია ადმინისტრაციის მიერ.', 'This email has been suspended by administration.'));
+      return;
+    }
     if (!firstName.trim() || !lastName.trim() || !email.trim() || !password.trim()) {
       setRegError(tr('გთხოვ შეავსო ყველა სავალდებულო ველი.', 'Please fill in all required fields.'));
+      return;
+    }
+    if (/\s/.test(firstName.trim()) || /\s/.test(lastName.trim())) {
+      setRegError(tr('სახელი და გვარი უნდა ჩაწერო გამოტოვების (ჰარის) გარეშე.', 'First and last name must not contain spaces.'));
+      return;
+    }
+    if (firstName.trim().length < 2 || lastName.trim().length < 2) {
+      setRegError(tr('სახელი და გვარი უნდა შეიცავდეს მინიმუმ 2 სიმბოლოს.', 'First and last name must be at least 2 characters.'));
       return;
     }
     if (!email.includes('@')) {
@@ -966,6 +1265,9 @@ export default function App() {
         body: JSON.stringify({
           email: email.trim(),
           password,
+          options: {
+            emailRedirectTo: typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined,
+          },
           data: {
             first_name: firstName.trim(),
             last_name: lastName.trim(),
@@ -980,6 +1282,20 @@ export default function App() {
         return;
       }
       userId = data.user?.id || data.id || userId;
+      if (!data.access_token) {
+        setPendingVerification({
+          email: email.trim(),
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          treeDesign: selectedDesign,
+          userId,
+        });
+        setVerificationCode('');
+        setVerificationError('');
+        setAuthBusy(false);
+        setToast(tr('ვერიფიკაციის ლინკი და კოდი გაიგზავნა ელ.ფოსტაზე!', 'Verification link and code sent to your email!'));
+        return;
+      }
     } catch {
       setRegError(tr('სერვერთან დაკავშირება ვერ მოხერხდა.', 'Could not connect to server.'));
       setAuthBusy(false);
@@ -1042,6 +1358,459 @@ export default function App() {
     setToast(tr('თქვენი ნაძვის ხე წარმატებით შეიქმნა!', 'Your Christmas tree has been created!'));
   };
 
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingVerification) return;
+    setVerificationError('');
+    const token = verificationCode.trim();
+    if (!token || token.length < 6) {
+      setVerificationError(tr('შეიყვანე ელ.ფოსტაზე მიღებული 6-ნიშნა კოდი.', 'Enter the 6-digit code sent to your email.'));
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          type: 'signup',
+          email: pendingVerification.email,
+          token,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setVerificationError(data.msg || data.error_description || tr('კოდი არასწორია ან ვადაგასულია.', 'Invalid or expired verification code.'));
+        setAuthBusy(false);
+        return;
+      }
+      const code = generateUniqueCode();
+      const newTree: UserTree = {
+        code,
+        firstName: pendingVerification.firstName,
+        lastName: pendingVerification.lastName,
+        email: pendingVerification.email,
+        treeDesign: pendingVerification.treeDesign,
+        letters: [],
+      };
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/trees`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            Prefer: 'return=minimal',
+          },
+          body: JSON.stringify({
+            code,
+            user_id: data.user?.id || pendingVerification.userId,
+            first_name: newTree.firstName,
+            last_name: newTree.lastName,
+            email: newTree.email,
+            tree_design: newTree.treeDesign,
+          }),
+        });
+      } catch {}
+      setTrees((prev) => ({ ...prev, [code]: newTree }));
+      setAuthUser({
+        id: data.user?.id || pendingVerification.userId,
+        email: newTree.email,
+        firstName: newTree.firstName,
+        lastName: newTree.lastName,
+        treeCode: code,
+      });
+      setPendingVerification(null);
+      setNewlyRegisteredCode(code);
+      setCurrentTreeCode(code);
+      setCodeInput(code);
+      setRecipientCode(code);
+      setFirstName('');
+      setLastName('');
+      setEmail('');
+      setPassword('');
+      setAuthBusy(false);
+      setToast(tr('ელ.ფოსტა დადასტურდა და ნაძვის ხე შეიქმნა!', 'Email verified and your tree is ready!'));
+    } catch {
+      setVerificationError(tr('სერვერთან დაკავშირება ვერ მოხერხდა.', 'Could not connect to server.'));
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!pendingVerification) return;
+    setVerificationError('');
+    setAuthBusy(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/resend`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          type: 'signup',
+          email: pendingVerification.email,
+        }),
+      });
+      if (res.ok) {
+        setToast(tr('ვერიფიკაციის ლინკი და კოდი ხელახლა გაიგზავნა.', 'Verification link and code resent.'));
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setVerificationError(d.msg || tr('ხელახლა გაგზავნა ვერ მოხერხდა.', 'Could not resend verification.'));
+      }
+    } catch {
+      setVerificationError(tr('სერვერთან დაკავშირება ვერ მოხერხდა.', 'Could not connect to server.'));
+    }
+    setAuthBusy(false);
+  };
+
+  const handleToggleBanEmail = async (targetEmail: string) => {
+    const norm = targetEmail.trim().toLowerCase();
+    if (!norm || norm === ADMIN_EMAIL) return;
+    const isCurrentlyBanned = bannedEmails.includes(norm);
+    setBannedEmails((prev) =>
+      isCurrentlyBanned ? prev.filter((e) => e !== norm) : [...prev, norm]
+    );
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/trees?email=ilike.${encodeURIComponent(norm)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        },
+        body: JSON.stringify({ is_banned: !isCurrentlyBanned }),
+      });
+      if (!res.ok) {
+        setToast(tr('შეცდომა Supabase-ში: შეამოწმეთ trees.is_banned სვეტი.', 'Supabase error: check trees.is_banned column.'));
+        return;
+      }
+    } catch {
+      setToast(tr('სერვერთან კავშირის შეცდომა.', 'Network error.'));
+      return;
+    }
+    setToast(
+      isCurrentlyBanned
+        ? tr(`${targetEmail} განბლოკილია.`, `${targetEmail} has been unbanned.`)
+        : tr(`${targetEmail} დაბლოკილია.`, `${targetEmail} has been banned.`)
+    );
+  };
+
+  const handleAdminDeleteTree = async (code: string) => {
+    setTrees((prev) => {
+      const copy = { ...prev };
+      delete copy[code];
+      return copy;
+    });
+    if (adminInspectTreeCode === code) setAdminInspectTreeCode(null);
+    if (currentTreeCode === code) setCurrentTreeCode('NATVRA-2026');
+    try {
+      await fetch(`${SUPABASE_URL}/rest/v1/letters?tree_code=eq.${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      });
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/trees?code=eq.${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      });
+      if (!res.ok) {
+        setToast(tr('Supabase-დან წაშლა ვერ მოხერხდა (შეამოწმეთ DELETE policy).', 'Failed to delete from Supabase (check DELETE policy).'));
+        return;
+      }
+    } catch {}
+    setToast(tr(`ხე (${code}) წაიშალა.`, `Tree (${code}) deleted.`));
+  };
+
+  const handleAdminDeleteLetter = async (treeCode: string, letterId: string) => {
+    setTrees((prev) => {
+      const target = prev[treeCode];
+      if (!target) return prev;
+      return {
+        ...prev,
+        [treeCode]: {
+          ...target,
+          letters: target.letters.filter((l) => l.id !== letterId),
+        },
+      };
+    });
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/letters?id=eq.${encodeURIComponent(letterId)}`, {
+        method: 'DELETE',
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      });
+      if (!res.ok) {
+        setToast(tr('წერილის წაშლა ვერ მოხერხდა Supabase-ში.', 'Failed to delete letter in Supabase.'));
+        return;
+      }
+    } catch {}
+    setToast(tr('წერილი წაიშალა.', 'Letter deleted.'));
+  };
+
+  const handleSaveSiteSettings = async (next: SiteSettings, customWords?: string[]) => {
+    setSiteSettings(next);
+    const wordsToSave = customWords ?? flaggedWords;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/site_settings?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          id: 1,
+          status: next.status,
+          message: next.message,
+          registration_open: next.registrationOpen,
+          letters_open: next.lettersOpen,
+          force_unlock_dec25: next.forceUnlockDec25,
+          flagged_words: wordsToSave,
+        }),
+      });
+      if (!res.ok) {
+        setToast(tr('Supabase-ში შენახვა ვერ მოხერხდა — შეამოწმეთ site_settings ცხრილი.', 'Failed to save to Supabase — check site_settings table.'));
+        return;
+      }
+    } catch {
+      setToast(tr('სერვერთან დაკავშირება ვერ მოხერხდა.', 'Could not connect to server.'));
+      return;
+    }
+    setToast(tr('პარამეტრები შენახულია Supabase-ში.', 'Site settings saved to Supabase.'));
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError('');
+    if (!email.trim() || !email.includes('@')) {
+      setRegError(tr('მიუთითე სწორი ელ.ფოსტის მისამართი.', 'Please enter a valid email address.'));
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const redirectTo = typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined;
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/recover`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          email: email.trim(),
+          redirect_to: redirectTo,
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setRegError(d.msg || d.error_description || tr('პაროლის აღდგენის მოთხოვნა ვერ გაიგზავნა.', 'Could not send password reset email.'));
+      } else {
+        setToast(tr('პაროლის აღდგენის ლინკი გაიგზავნა ელ.ფოსტაზე!', 'Password reset link sent to your email!'));
+        setAuthMode('login');
+      }
+    } catch {
+      setRegError(tr('სერვერთან დაკავშირება ვერ მოხერხდა.', 'Could not connect to server.'));
+    }
+    setAuthBusy(false);
+  };
+
+  const handleCompleteRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryError('');
+    if (newRecoveryPassword.length < 6) {
+      setRecoveryError(tr('პაროლი უნდა შეიცავდეს მინიმუმ 6 სიმბოლოს.', 'Password must be at least 6 characters.'));
+      return;
+    }
+    if (newRecoveryPassword !== confirmRecoveryPassword) {
+      setRecoveryError(tr('პაროლები არ ემთხვევა.', 'Passwords do not match.'));
+      return;
+    }
+    if (!recoveryToken) return;
+    setRecoveryBusy(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${recoveryToken}`,
+        },
+        body: JSON.stringify({ password: newRecoveryPassword }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setRecoveryError(d.msg || d.error_description || tr('პაროლის განახლება ვერ მოხერხდა.', 'Failed to update password.'));
+        setRecoveryBusy(false);
+        return;
+      }
+      setShowRecoveryModal(false);
+      setRecoveryToken(null);
+      setNewRecoveryPassword('');
+      setConfirmRecoveryPassword('');
+      setAuthMode('login');
+      setActiveTab('register');
+      setToast(tr('პაროლი წარმატებით განახლდა! შეგიძლიათ შეხვიდეთ.', 'Password updated! You can now sign in.'));
+    } catch {
+      setRecoveryError(tr('სერვერთან დაკავშირება ვერ მოხერხდა.', 'Could not connect to server.'));
+    }
+    setRecoveryBusy(false);
+  };
+
+  const generateShareCardImage = async (code: string) => {
+    const target = trees[code.toUpperCase()];
+    if (!target) return;
+    setShareImageCode(target.code);
+    setShareImageDataUrl(null);
+    setShareImageBusy(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1080;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Background gradient
+      const grad = ctx.createLinearGradient(0, 0, 0, 1080);
+      grad.addColorStop(0, '#070B19');
+      grad.addColorStop(0.55, '#0F1836');
+      grad.addColorStop(1, '#1A0B18');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1080, 1080);
+
+      // Subtle stars & snowflakes
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      for (let i = 0; i < 65; i++) {
+        const sx = ((i * 173) % 1020) + 30;
+        const sy = ((i * 257) % 1020) + 30;
+        const r = (i % 3) + 1.2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Golden inner frame
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(36, 36, 1008, 1008);
+
+      // Brand title
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FBBF24';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText('SURVILO.GE • NATVRA', 540, 108);
+
+      // Owner heading
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 52px sans-serif';
+      ctx.fillText(`${target.firstName} ${target.lastName}`, 540, 182);
+
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '28px sans-serif';
+      ctx.fillText(tr('საახალწლო ნაძვის ხე', 'New Year Wish Tree'), 540, 228);
+
+      // Radial glow behind tree
+      const glow = ctx.createRadialGradient(540, 500, 40, 540, 500, 270);
+      glow.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
+      glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(540, 500, 270, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Load and draw tree image
+      const designObj = TREE_DESIGNS.find((d) => d.id === target.treeDesign) || TREE_DESIGNS[0];
+      await new Promise<void>((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          const maxH = 440;
+          const scale = Math.min(maxH / img.height, 440 / img.width);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          ctx.drawImage(img, 540 - w / 2, 500 - h / 2, w, h);
+          resolve();
+        };
+        img.onerror = () => resolve();
+        img.src = designObj.image;
+      });
+
+      // Tree code pill
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
+      const pillW = 360;
+      const pillH = 66;
+      const pillX = 540 - pillW / 2;
+      const pillY = 765;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 33);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 34px monospace';
+      ctx.fillText(target.code, 540, 810);
+
+      // Call to action
+      ctx.fillStyle = '#FDE68A';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText(
+        tr('დამიტოვე საახალწლო წერილი — გაიხსნება 25 დეკემბერს!', 'Leave me a New Year letter — unlocks Dec 25!'),
+        540,
+        895
+      );
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '24px sans-serif';
+      ctx.fillText(
+        `${tr('მიმაგრებული წერილები:', 'Attached letters:')} ${target.letters.length}`,
+        540,
+        948
+      );
+
+      ctx.fillStyle = '#64748B';
+      ctx.font = '20px sans-serif';
+      ctx.fillText(getTreeShareUrl(target.code), 540, 1005);
+
+      setShareImageDataUrl(canvas.toDataURL('image/png'));
+    } catch {
+      setToast(tr('სურათის გენერაცია ვერ მოხერხდა.', 'Could not generate share image.'));
+    }
+    setShareImageBusy(false);
+  };
+
+  const handleDownloadShareImage = () => {
+    if (!shareImageDataUrl || !shareImageCode) return;
+    const a = document.createElement('a');
+    a.href = shareImageDataUrl;
+    a.download = `survilo-${shareImageCode}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setToast(tr('გაზიარების სურათი ჩამოიტვირთა!', 'Share image downloaded!'));
+  };
+
+  const handleNativeShareImage = async () => {
+    if (!shareImageDataUrl || !shareImageCode) return;
+    try {
+      const res = await fetch(shareImageDataUrl);
+      const blob = await res.blob();
+      const file = new File([blob], `survilo-${shareImageCode}.png`, { type: 'image/png' });
+      const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
+      if (nav.share && (!nav.canShare || nav.canShare({ files: [file] }))) {
+        await nav.share({
+          title: `Survilo.GE — ${shareImageCode}`,
+          text: tr('დამიტოვე საახალწლო წერილი ჩემს ნაძვის ხეზე!', 'Leave a New Year letter on my tree!'),
+          url: getTreeShareUrl(shareImageCode),
+          files: [file],
+        });
+        return;
+      }
+    } catch {}
+    handleDownloadShareImage();
+    copyToClipboard(shareImageCode);
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError('');
@@ -1053,6 +1822,11 @@ export default function App() {
 
     setAuthBusy(true);
     const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail !== ADMIN_EMAIL && bannedEmails.includes(normalizedEmail)) {
+      setRegError(tr('თქვენი ანგარიში დაბლოკილია ადმინისტრაციის მიერ.', 'Your account has been suspended by administration.'));
+      setAuthBusy(false);
+      return;
+    }
 
     try {
       const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
@@ -1189,6 +1963,14 @@ export default function App() {
     e.preventDefault();
     setWriteError('');
 
+    if (isCurrentUserBanned) {
+      setWriteError(tr('თქვენი ანგარიში დაბლოკილია ადმინისტრაციის მიერ.', 'Your account is suspended by administration.'));
+      return;
+    }
+    if (!siteSettings.lettersOpen && !isAdmin) {
+      setWriteError(tr('წერილების გაგზავნა დროებით შეჩერებულია ადმინისტრაციის მიერ.', 'Sending letters is temporarily disabled by administration.'));
+      return;
+    }
     const normalizedCode = recipientCode.trim().toUpperCase();
     if (authUser && normalizedCode === authUser.treeCode.toUpperCase()) {
       setWriteError(tr('საკუთარ ნაძვის ხეზე წერილის დამატება დაუშვებელია.', 'You cannot leave a letter on your own tree.'));
@@ -1498,123 +2280,289 @@ export default function App() {
         ))}
       </div>
 
+      {/* Mobile Menu Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-10 bg-black/40 backdrop-blur-[1px] sm:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Floating Frosted-Glass Header */}
       <header className="relative z-20 shrink-0 px-3 sm:px-6 pt-2.5 sm:pt-3 pb-1">
-        <div className="max-w-6xl mx-auto h-13 sm:h-14 px-3 sm:px-5 rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/15 shadow-[0_8px_32px_rgba(0,0,0,0.32)] grid grid-cols-3 items-center">
-        {/* Left: Brand */}
-        <div className="flex items-center justify-start">
-          <button
-            type="button"
-            onClick={() => setActiveTab('about')}
-            className="flex items-center gap-2 text-left focus:outline-none group"
-          >
-            <img
-              src={BRAND_LOGO}
-              alt="სურვილო ლოგო"
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-[0_0_10px_rgba(220,38,38,0.45)] group-hover:scale-105 transition-transform"
-            />
-            <span className="font-bold text-sm sm:text-lg tracking-tight text-white block leading-none">
-              {tr('სურვილო', 'Survilo')}
-            </span>
-          </button>
+        <div className="max-w-6xl mx-auto h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/15 shadow-[0_8px_32px_rgba(0,0,0,0.32)] flex items-center justify-between gap-2 sm:grid sm:grid-cols-3">
+          {/* Left: Brand */}
+          <div className="flex items-center justify-start">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('about');
+                setMobileMenuOpen(false);
+              }}
+              className="flex items-center gap-2 text-left focus:outline-none group"
+            >
+              <img
+                src={BRAND_LOGO}
+                alt="სურვილო ლოგო"
+                className="w-8 h-8 sm:w-10 sm:h-10 object-contain drop-shadow-[0_0_10px_rgba(220,38,38,0.45)] group-hover:scale-105 transition-transform shrink-0"
+              />
+              <span className="font-bold text-base sm:text-lg tracking-tight text-white block leading-none">
+                {tr('სურვილო', 'Survilo')}
+              </span>
+            </button>
+          </div>
+
+          {/* Center: Segmented Nav Pill (Desktop) */}
+          <div className="hidden sm:flex items-center justify-center">
+            <nav
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/[0.07] border border-white/15 backdrop-blur-md"
+              aria-label={tr('მთავარი ნავიგაცია', 'Main Navigation')}
+            >
+              {[
+                { id: 'about' as Tab, label: tr('შესახებ', 'About'), icon: Info },
+                { id: 'tree' as Tab, label: tr('ნაძვის ხე', 'Tree'), icon: Trees },
+                ...(isAdmin ? [{ id: 'admin' as Tab, label: tr('ადმინი', 'Admin'), icon: ShieldAlert }] : []),
+              ].map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`flex items-center gap-1.5 px-4 h-8 rounded-lg text-sm font-medium transition-all ${
+                      active
+                        ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(220,38,38,0.45)]'
+                        : 'text-slate-300 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Right: Desktop Controls */}
+          <div className="hidden sm:flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleBgMusic}
+              title={isMuted ? tr('ხმის ჩართვა', 'Unmute Music') : tr('ხმის გათიშვა', 'Mute Music')}
+              aria-label={isMuted ? tr('ხმის ჩართვა', 'Unmute Music') : tr('ხმის გათიშვა', 'Mute Music')}
+              className="flex items-center justify-center w-9 h-9 hover:scale-110 transition-transform shrink-0 bg-transparent border-0 p-0.5 focus:outline-none"
+            >
+              <img
+                src={isMuted ? SOUND_OFF_ICON : SOUND_ON_ICON}
+                alt={isMuted ? tr('ხმა გათიშულია', 'Muted') : tr('ხმა ჩართულია', 'Sound On')}
+                className="w-full h-full object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
+              />
+            </button>
+            <div className="inline-flex items-center h-9 rounded-xl bg-white/[0.07] border border-white/15 p-0.5 text-[11px] font-bold backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => setLang('ka')}
+                className={`px-2 h-full rounded-lg transition-colors ${
+                  lang === 'ka' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                KA
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`px-2 h-full rounded-lg transition-colors ${
+                  lang === 'en' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                ENG
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (authUser) {
+                  setActiveTab('profile');
+                } else {
+                  setActiveTab('register');
+                  setNewlyRegisteredCode(null);
+                }
+              }}
+              className={`flex items-center gap-1.5 px-3.5 h-9 rounded-xl text-sm font-medium transition-all ${
+                activeTab === (authUser ? 'profile' : 'register')
+                  ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(220,38,38,0.45)]'
+                  : 'bg-white/[0.07] border border-white/15 text-slate-200 hover:bg-white/15 hover:text-white backdrop-blur-md'
+              }`}
+            >
+              {authUser ? <User className="w-4 h-4 shrink-0" /> : <UserPlus className="w-4 h-4 shrink-0" />}
+              <span>
+                {authUser ? tr('პროფილი', 'Profile') : tr('შესვლა / რეგ.', 'Sign In / Up')}
+              </span>
+            </button>
+          </div>
+
+          {/* Right: Compact Mobile Controls (Sound + Hamburger) */}
+          <div className="flex sm:hidden items-center justify-end gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleBgMusic}
+              title={isMuted ? tr('ხმის ჩართვა', 'Unmute Music') : tr('ხმის გათიშვა', 'Mute Music')}
+              aria-label={isMuted ? tr('ხმის ჩართვა', 'Unmute Music') : tr('ხმის გათიშვა', 'Mute Music')}
+              className="flex items-center justify-center w-8 h-8 hover:scale-105 transition-transform shrink-0 bg-transparent border-0 p-0.5 focus:outline-none"
+            >
+              <img
+                src={isMuted ? SOUND_OFF_ICON : SOUND_ON_ICON}
+                alt={isMuted ? tr('ხმა გათიშულია', 'Muted') : tr('ხმა ჩართულია', 'Sound On')}
+                className="w-full h-full object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={tr('მენიუ', 'Menu')}
+              className="flex items-center justify-center w-8 h-8 rounded-xl bg-white/[0.08] border border-white/15 text-white hover:bg-white/15 transition-colors focus:outline-none"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
 
-        {/* Center: Segmented Nav Pill */}
-        <div className="flex items-center justify-center">
-          <nav
-            className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/[0.07] border border-white/15 backdrop-blur-md"
-            aria-label={tr('მთავარი ნავიგაცია', 'Main Navigation')}
-          >
+        {/* Mobile Hamburger Dropdown Menu */}
+        {mobileMenuOpen && (
+          <div className="sm:hidden max-w-6xl mx-auto mt-2 p-2.5 rounded-2xl bg-[#0B1024]/95 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.65)] flex flex-col gap-1.5">
             {[
               { id: 'about' as Tab, label: tr('შესახებ', 'About'), icon: Info },
               { id: 'tree' as Tab, label: tr('ნაძვის ხე', 'Tree'), icon: Trees },
+              ...(isAdmin ? [{ id: 'admin' as Tab, label: tr('ადმინი', 'Admin'), icon: ShieldAlert }] : []),
             ].map(({ id, label, icon: Icon }) => {
               const active = activeTab === id;
               return (
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setActiveTab(id)}
-                  className={`flex items-center gap-1.5 px-3 sm:px-4 h-8 rounded-lg text-xs sm:text-sm font-medium transition-all ${
+                  onClick={() => {
+                    setActiveTab(id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                     active
                       ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(220,38,38,0.45)]'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                      : 'text-slate-200 hover:text-white hover:bg-white/10'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  <span className="hidden sm:inline">{label}</span>
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
                 </button>
               );
             })}
-          </nav>
-        </div>
 
-        {/* Right: Sound Toggle + Language Switcher + Auth / Profile */}
-        <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={toggleBgMusic}
-            title={isMuted ? tr('ხმის ჩართვა', 'Unmute Music') : tr('ხმის გათიშვა', 'Mute Music')}
-            aria-label={isMuted ? tr('ხმის ჩართვა', 'Unmute Music') : tr('ხმის გათიშვა', 'Mute Music')}
-            className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 hover:scale-110 transition-transform shrink-0 bg-transparent border-0 p-0.5 focus:outline-none"
-          >
-            <img
-              src={isMuted ? SOUND_OFF_ICON : SOUND_ON_ICON}
-              alt={isMuted ? tr('ხმა გათიშულია', 'Muted') : tr('ხმა ჩართულია', 'Sound On')}
-              className="w-full h-full object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
-            />
-          </button>
-          <div className="inline-flex items-center h-8 sm:h-9 rounded-xl bg-white/[0.07] border border-white/15 p-0.5 text-[11px] font-bold backdrop-blur-md">
             <button
               type="button"
-              onClick={() => setLang('ka')}
-              className={`px-2 h-full rounded-lg transition-colors ${
-                lang === 'ka' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
+              onClick={() => {
+                if (authUser) {
+                  setActiveTab('profile');
+                } else {
+                  setActiveTab('register');
+                  setNewlyRegisteredCode(null);
+                }
+                setMobileMenuOpen(false);
+              }}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                activeTab === (authUser ? 'profile' : 'register')
+                  ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(220,38,38,0.45)]'
+                  : 'text-slate-200 hover:text-white hover:bg-white/10'
               }`}
             >
-              KA
+              {authUser ? <User className="w-4 h-4 shrink-0" /> : <UserPlus className="w-4 h-4 shrink-0" />}
+              <span>
+                {authUser ? tr('პროფილი', 'Profile') : tr('შესვლა / რეგისტრაცია', 'Sign In / Sign Up')}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-2 h-full rounded-lg transition-colors ${
-                lang === 'en' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              ENG
-            </button>
+
+            <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center justify-between px-1">
+              <span className="text-xs text-slate-400">{tr('ენა', 'Language')}</span>
+              <div className="inline-flex items-center h-8 rounded-xl bg-white/[0.07] border border-white/15 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setLang('ka')}
+                  className={`px-2.5 h-full rounded-lg transition-colors ${
+                    lang === 'ka' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  KA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`px-2.5 h-full rounded-lg transition-colors ${
+                    lang === 'en' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  ENG
+                </button>
+              </div>
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (authUser) {
-                setActiveTab('profile');
-              } else {
-                setActiveTab('register');
-                setNewlyRegisteredCode(null);
-              }
-            }}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 h-8 sm:h-9 rounded-xl text-xs sm:text-sm font-medium transition-all ${
-              activeTab === (authUser ? 'profile' : 'register')
-                ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(220,38,38,0.45)]'
-                : 'bg-white/[0.07] border border-white/15 text-slate-200 hover:bg-white/15 hover:text-white backdrop-blur-md'
-            }`}
-          >
-            {authUser ? <User className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> : <UserPlus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />}
-            <span className="hidden xs:inline sm:inline">
-              {authUser ? (authUser.firstName || tr('პროფილი', 'Profile')) : tr('შესვლა / რეგ.', 'Sign In / Up')}
-            </span>
-          </button>
-        </div>
-        </div>
+        )}
       </header>
 
       {/* Main Single-Viewport Content (No Scrolling) */}
-      <main className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-hidden relative z-10">
+      <main className="flex-1 min-h-0 flex flex-col items-center justify-start sm:justify-center gap-2 p-2.5 sm:p-5 overflow-y-auto sm:overflow-hidden relative z-10">
+        {/* MAINTENANCE / CLOSED / BANNED OVERLAY FOR NON-ADMINS */}
+        {(siteSettings.status !== 'open' && !isAdmin && activeTab !== 'register') ? (
+          <div className="animate-natvra-tab w-full max-w-lg bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-6 sm:p-8 text-center flex flex-col items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-amber-950/60 border border-amber-500/35 flex items-center justify-center text-amber-400">
+              {siteSettings.status === 'maintenance' ? <Wrench className="w-7 h-7" /> : <Power className="w-7 h-7 text-red-400" />}
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">
+              {siteSettings.status === 'maintenance'
+                ? tr('მიმდინარეობს ტექნიკური სამუშაოები', 'Site Under Maintenance')
+                : tr('საიტი დროებით დახურულია', 'Site Temporarily Closed')}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              {siteSettings.message.trim() ||
+                (siteSettings.status === 'maintenance'
+                  ? tr('სურვილოზე მიმდინარეობს განახლება. გთხოვთ სცადოთ მოგვიანებით.', 'Survilo is currently being updated. Please check back shortly.')
+                  : tr('სეზონი ან პლატფორმა დროებით დახურულია ადმინისტრაციის მიერ.', 'The platform is currently closed by administration.'))}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setActiveTab('register');
+              }}
+              className="px-4 py-2 rounded-xl bg-[#161F3D] hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-300 hover:text-white transition-colors"
+            >
+              {tr('ადმინისტრატორის შესვლა', 'Admin Sign In')}
+            </button>
+          </div>
+        ) : isCurrentUserBanned && activeTab !== 'about' ? (
+          <div className="animate-natvra-tab w-full max-w-lg bg-[#0A0F22]/90 backdrop-blur-md border border-red-500/35 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-6 sm:p-8 text-center flex flex-col items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-red-950/60 border border-red-500/35 flex items-center justify-center text-red-400">
+              <Ban className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-bold text-white">
+              {tr('ანგარიში დაბლოკილია', 'Account Suspended')}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300">
+              {tr('თქვენი ანგარიში დაბლოკილია ადმინისტრაციის მიერ. კითხვებისთვის მოგვწერეთ: support@survilo.ge', 'Your account has been suspended by administration. Contact support@survilo.ge for details.')}
+            </p>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-xs font-semibold text-white"
+            >
+              {tr('გამოსვლა', 'Sign Out')}
+            </button>
+          </div>
+        ) : null}
+
         {/* TAB 1: ABOUT & HOW IT WORKS (NO DEMO TREE) */}
-        {activeTab === 'about' && (
-          <div key="tab-about" style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} className="animate-natvra-tab relative w-full max-w-2xl bg-[#0A0F22]/95 backdrop-blur-md border border-amber-400/35 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-6 sm:p-9 flex flex-col gap-4 overflow-hidden">
+        {(siteSettings.status === 'open' || isAdmin) && activeTab === 'about' && (
+          <div key="tab-about" className="animate-natvra-tab relative w-full max-w-2xl bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-6 sm:p-9 flex flex-col gap-4 overflow-hidden">
             <img
               src={ABOUT_DECOR}
               alt="საახალწლო დეკორაცია"
@@ -1698,8 +2646,62 @@ export default function App() {
 
         {/* TAB 2: EMAIL AUTH (REGISTER / LOGIN) & CHOOSE TREE DESIGN */}
         {activeTab === 'register' && (
-          <div key="tab-register" style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} className="animate-natvra-tab w-full max-w-3xl bg-[#0A0F22]/95 backdrop-blur-md border border-amber-400/35 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-5 sm:p-7">
-            {newlyRegisteredCode ? (
+          <div key="tab-register" className="animate-natvra-tab w-full max-w-3xl bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-5 sm:p-7">
+            {pendingVerification ? (
+              <form onSubmit={handleVerifyOtp} className="text-center py-4 sm:py-6 flex flex-col items-center gap-3.5 max-w-md mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-amber-950/60 border border-amber-400/35 text-amber-300 flex items-center justify-center">
+                  <KeyRound className="w-6 h-6" />
+                </div>
+                <h2 className="text-lg sm:text-2xl font-bold text-white">
+                  {tr('დაადასტურე ელ.ფოსტა', 'Verify Your Email')}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {tr(
+                    `ვერიფიკაციის ლინკი და 6-ნიშნა კოდი გაიგზავნა მისამართზე ${pendingVerification.email}. გახსენი ლინკი ან შეიყვანე კოდი ქვემოთ:`,
+                    `A verification link and 6-digit code were sent to ${pendingVerification.email}. Click the link or enter the code below:`
+                  )}
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={verificationCode}
+                  onChange={(e) => setVerificationCode(e.target.value.replace(/\s+/g, ''))}
+                  placeholder={tr('6-ნიშნა კოდი', '6-digit code')}
+                  className="w-full text-center font-mono text-lg tracking-[0.35em] px-4 py-2.5 rounded-xl bg-[#0B1022] text-white placeholder:text-slate-500 border border-white/20 focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+                {verificationError && (
+                  <p className="w-full text-[11px] text-red-300 font-medium bg-red-950/60 border border-red-500/30 px-3 py-1.5 rounded-lg">
+                    {verificationError}
+                  </p>
+                )}
+                <div className="flex flex-wrap justify-center gap-2 w-full">
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="flex-1 min-w-[160px] py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors"
+                  >
+                    {authBusy ? tr('მოწმდება...', 'Verifying...') : tr('კოდის დადასტურება', 'Verify Code')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={handleResendVerification}
+                    className="py-2.5 px-4 rounded-xl bg-[#161F3D] hover:bg-white/10 border border-white/15 text-slate-200 text-xs sm:text-sm font-semibold transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{tr('ხელახლა გაგზავნა', 'Resend')}</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingVerification(null)}
+                  className="text-xs text-slate-400 hover:text-white underline"
+                >
+                  {tr('უკან დაბრუნება', 'Back to Sign Up')}
+                </button>
+              </form>
+            ) : newlyRegisteredCode ? (
               <div className="text-center py-4 sm:py-6 flex flex-col items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-red-950/60 border border-red-500/30 text-red-400 flex items-center justify-center">
                   <Sparkles className="w-6 h-6" />
@@ -1748,7 +2750,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <form onSubmit={authMode === 'register' ? handleRegister : handleLogin} className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
+              <form onSubmit={authMode === 'register' ? handleRegister : authMode === 'forgot' ? handleForgotPassword : handleLogin} className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
                 <div className="md:col-span-6 flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="inline-flex rounded-xl bg-[#0B1022] p-0.5 border border-white/15">
@@ -1786,7 +2788,8 @@ export default function App() {
                         <input
                           type="text"
                           value={firstName}
-                          onChange={(e) => setFirstName(e.target.value)}
+                          required
+                          onChange={(e) => setFirstName(e.target.value.replace(/\s+/g, ''))}
                           placeholder={tr('მაგ: ანა', 'e.g. Ana')}
                           className="w-full px-3 py-1.5 text-xs sm:text-sm rounded-lg bg-[#0B1022] text-white placeholder:text-slate-400 border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
                         />
@@ -1796,7 +2799,8 @@ export default function App() {
                         <input
                           type="text"
                           value={lastName}
-                          onChange={(e) => setLastName(e.target.value)}
+                          required
+                          onChange={(e) => setLastName(e.target.value.replace(/\s+/g, ''))}
                           placeholder={tr('მაგ: კახიძე', 'e.g. Smith')}
                           className="w-full px-3 py-1.5 text-xs sm:text-sm rounded-lg bg-[#0B1022] text-white placeholder:text-slate-400 border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
                         />
@@ -1815,26 +2819,56 @@ export default function App() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-200 mb-0.5">{tr('პაროლი', 'Password')}</label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder={tr('მინიმუმ 6 სიმბოლო', 'Min. 6 characters')}
-                        className="w-full px-3 py-1.5 pr-9 text-xs sm:text-sm rounded-lg bg-[#0B1022] text-white placeholder:text-slate-400 border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
-                      />
+                  {authMode !== 'forgot' ? (
+                    <div>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-200">{tr('პაროლი', 'Password')}</label>
+                        {authMode === 'login' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAuthMode('forgot');
+                              setRegError('');
+                            }}
+                            className="text-[11px] text-amber-300 hover:text-amber-200 font-semibold"
+                          >
+                            {tr('დაგავიწყდა პაროლი?', 'Forgot password?')}
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={tr('მინიმუმ 6 სიმბოლო', 'Min. 6 characters')}
+                          className="w-full px-3 py-1.5 pr-9 text-xs sm:text-sm rounded-lg bg-[#0B1022] text-white placeholder:text-slate-400 border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-400"
+                          aria-label={tr('პაროლის ჩვენება', 'Show password')}
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-[#161F3D]/80 border border-amber-400/25 text-[11px] text-slate-300 flex items-center justify-between gap-2">
+                      <span>{tr('მიუთითე ელ.ფოსტა აღდგენის ლინკის მისაღებად.', 'Enter your email to receive a reset link.')}</span>
                       <button
                         type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-400"
-                        aria-label={tr('პაროლის ჩვენება', 'Show password')}
+                        onClick={() => {
+                          setAuthMode('login');
+                          setRegError('');
+                        }}
+                        className="shrink-0 text-amber-300 hover:text-amber-200 font-semibold underline"
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {tr('უკან', 'Back')}
                       </button>
                     </div>
-                  </div>
+                  )}
 
                   {authMode === 'register' && (
                     <div className="flex items-start gap-2 pt-0.5">
@@ -1873,7 +2907,9 @@ export default function App() {
                       ? tr('იტვირთება...', 'Loading...')
                       : authMode === 'register'
                         ? tr('რეგისტრაცია და კოდის მიღება', 'Sign Up & Get Code')
-                        : tr('პროფილში შესვლა', 'Sign In to Profile')}
+                        : authMode === 'forgot'
+                          ? tr('აღდგენის ლინკის გაგზავნა', 'Send Reset Link')
+                          : tr('პროფილში შესვლა', 'Sign In to Profile')}
                   </button>
                 </div>
 
@@ -1934,11 +2970,11 @@ export default function App() {
         )}
 
         {/* TAB 5: USER PROFILE */}
-        {activeTab === 'profile' && authUser && (() => {
+        {(siteSettings.status === 'open' || isAdmin) && !isCurrentUserBanned && activeTab === 'profile' && authUser && (() => {
           const myTree = trees[authUser.treeCode];
           const letterCount = myTree?.letters.length || 0;
           return (
-            <div key="tab-profile" style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} className="animate-natvra-tab w-full max-w-3xl bg-[#0A0F22]/95 backdrop-blur-md border border-amber-400/35 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-5 sm:p-7 flex flex-col gap-4">
+            <div key="tab-profile" className="animate-natvra-tab w-full max-w-3xl bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-5 sm:p-7 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-full bg-red-600 text-white font-bold text-base flex items-center justify-center border-2 border-red-400/50">
@@ -2067,8 +3103,8 @@ export default function App() {
         })()}
 
         {/* TAB 4: VIEW TREE & LETTERS */}
-        {activeTab === 'tree' && (
-          <div key="tab-tree" className="animate-natvra-tab w-full max-w-6xl h-full max-h-[88dvh] bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-4 sm:p-5 flex flex-col gap-2.5">
+        {(siteSettings.status === 'open' || isAdmin) && !isCurrentUserBanned && activeTab === 'tree' && (
+          <div key="tab-tree" className="animate-natvra-tab w-full max-w-6xl sm:h-full sm:max-h-[82dvh] bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-3.5 sm:p-5 flex flex-col gap-2.5">
             {/* Top Controls Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 border-b border-white/10 pb-2.5">
               <div className="flex items-center gap-2 text-xs text-slate-300 font-mono">
@@ -2081,15 +3117,25 @@ export default function App() {
 
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {activeTree && (
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(activeTree.code)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-500/30 bg-[#161F3D] text-xs font-medium text-red-300 hover:bg-red-950/60 transition-colors"
-                    title={getTreeShareUrl(activeTree.code)}
-                  >
-                    {copiedCode === activeTree.code ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedCode === activeTree.code ? tr('დაკოპირდა!', 'Copied!') : tr('ლინკის კოპირება', 'Copy Link')}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(activeTree.code)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-500/30 bg-[#161F3D] text-xs font-medium text-red-300 hover:bg-red-950/60 transition-colors"
+                      title={getTreeShareUrl(activeTree.code)}
+                    >
+                      {copiedCode === activeTree.code ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedCode === activeTree.code ? tr('დაკოპირდა!', 'Copied!') : tr('ლინკის კოპირება', 'Copy Link')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generateShareCardImage(activeTree.code)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-xs font-semibold text-white transition-colors"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>{tr('გაზიარების სურათი', 'Share Image')}</span>
+                    </button>
+                  </>
                 )}
 
                 <span
@@ -2257,6 +3303,389 @@ export default function App() {
             )}
           </div>
         )}
+        {/* TAB 5: ADMIN PANEL (ONLY FOR gerlianidemetre@gmail.com) */}
+        {activeTab === 'admin' && isAdmin && (
+          <div key="tab-admin" className="animate-natvra-tab w-full max-w-5xl max-h-[84dvh] overflow-y-auto bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-5 sm:p-6 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-950/60 border border-red-500/35 flex items-center justify-center text-red-400">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-white">{tr('ადმინისტრატორის პანელი', 'Admin Control Panel')}</h2>
+                  <p className="text-[11px] text-slate-400">{ADMIN_EMAIL}</p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {tr(`სტატუსი: ${siteSettings.status.toUpperCase()}`, `Status: ${siteSettings.status.toUpperCase()}`)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* System Controls */}
+              <div className="lg:col-span-5 flex flex-col gap-3 p-4 rounded-xl bg-[#161F3D]/80 border border-white/10">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                  {tr('საიტის მართვა', 'Site Controls')}
+                </h3>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'open' as SiteStatus, label: tr('აქტიური', 'Open') },
+                    { id: 'maintenance' as SiteStatus, label: tr('რემონტი', 'Maint.') },
+                    { id: 'closed' as SiteStatus, label: tr('დახურული', 'Closed') },
+                  ]).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => handleSaveSiteSettings({ ...siteSettings, status: st.id })}
+                      className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors ${
+                        siteSettings.status === st.id
+                          ? 'bg-red-600 text-white border-red-500'
+                          : 'bg-[#0B1022] text-slate-300 border-white/15 hover:bg-white/10'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">
+                    {tr('შეტყობინება მომხმარებლებისთვის', 'Notice Message')}
+                  </label>
+                  <input
+                    type="text"
+                    value={siteSettings.message}
+                    onChange={(e) => setSiteSettings((prev) => ({ ...prev, message: e.target.value }))}
+                    placeholder={tr('მაგ: განახლება 15 წუთში დასრულდება...', 'e.g. Back in 15 minutes...')}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#0B1022] text-white border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2 text-xs">
+                  <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0B1022]/80 border border-white/10 cursor-pointer">
+                    <span>{tr('რეგისტრაცია გახსნილია', 'Registration Open')}</span>
+                    <input
+                      type="checkbox"
+                      checked={siteSettings.registrationOpen}
+                      onChange={(e) => handleSaveSiteSettings({ ...siteSettings, registrationOpen: e.target.checked })}
+                      className="rounded text-red-600 focus:ring-red-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0B1022]/80 border border-white/10 cursor-pointer">
+                    <span>{tr('წერილების გაგზავნა გახსნილია', 'Sending Letters Open')}</span>
+                    <input
+                      type="checkbox"
+                      checked={siteSettings.lettersOpen}
+                      onChange={(e) => handleSaveSiteSettings({ ...siteSettings, lettersOpen: e.target.checked })}
+                      className="rounded text-red-600 focus:ring-red-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#0B1022]/80 border border-white/10 cursor-pointer">
+                    <span>{tr('25 დეკემბრის ბლოკის მოხსნა', 'Unlock Letters (Override)')}</span>
+                    <input
+                      type="checkbox"
+                      checked={siteSettings.forceUnlockDec25}
+                      onChange={(e) => handleSaveSiteSettings({ ...siteSettings, forceUnlockDec25: e.target.checked })}
+                      className="rounded text-red-600 focus:ring-red-500"
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleSaveSiteSettings(siteSettings)}
+                  className="w-full py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors"
+                >
+                  {tr('პარამეტრების შენახვა', 'Save Settings')}
+                </button>
+              </div>
+
+              {/* Users, Moderation & Flagged Words */}
+              <div className="lg:col-span-7 flex flex-col gap-3 p-4 rounded-xl bg-[#161F3D]/80 border border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                    {tr(`მომხმარებლები (${Object.keys(trees).length})`, `Users (${Object.keys(trees).length})`)}
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAdminFilterFlaggedOnly((v) => !v)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1 transition-colors ${
+                        adminFilterFlaggedOnly
+                          ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
+                          : 'bg-[#0B1022] border-white/15 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3 h-3 text-amber-400" />
+                      <span>{tr('საეჭვო', 'Flagged')}</span>
+                    </button>
+                    <input
+                      type="text"
+                      value={adminSearch}
+                      onChange={(e) => setAdminSearch(e.target.value)}
+                      placeholder={tr('ძებნა სახელით, მეილით, კოდით...', 'Search name, email, code...')}
+                      className="px-2.5 py-1 text-xs rounded-lg bg-[#0B1022] text-white border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
+                    />
+                  </div>
+                </div>
+
+                {(() => {
+                  const totalFlaggedLetters = Object.values(trees).reduce(
+                    (acc, trItem) =>
+                      acc +
+                      trItem.letters.filter(
+                        (l) => findFlaggedWords(`${l.message} ${l.senderName}`, flaggedWords).length > 0
+                      ).length,
+                    0
+                  );
+                  if (totalFlaggedLetters === 0) return null;
+                  return (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-950/50 border border-amber-400/40 text-xs text-amber-200">
+                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                        {tr(
+                          `გაფრთხილება: ნაპოვნია ${totalFlaggedLetters} წერილი შეურაცხმყოფელი სიტყვებით!`,
+                          `Warning: ${totalFlaggedLetters} letter(s) contain flagged words!`
+                        )}
+                      </span>
+                    </div>
+                  );
+                })()}
+
+                <div className="max-h-56 overflow-y-auto flex flex-col gap-2 pr-1">
+                  {Object.values(trees)
+                    .filter((t) => {
+                      const flaggedCount = t.letters.filter(
+                        (l) => findFlaggedWords(`${l.message} ${l.senderName}`, flaggedWords).length > 0
+                      ).length;
+                      if (adminFilterFlaggedOnly && flaggedCount === 0) return false;
+                      const q = adminSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        t.firstName.toLowerCase().includes(q) ||
+                        t.lastName.toLowerCase().includes(q) ||
+                        t.email.toLowerCase().includes(q) ||
+                        t.code.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((t) => {
+                      const normEmail = t.email.trim().toLowerCase();
+                      const isBanned = bannedEmails.includes(normEmail);
+                      const isTargetAdmin = normEmail === ADMIN_EMAIL;
+                      const flaggedCount = t.letters.filter(
+                        (l) => findFlaggedWords(`${l.message} ${l.senderName}`, flaggedWords).length > 0
+                      ).length;
+                      return (
+                        <div
+                          key={t.code}
+                          className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0B1022]/85 border text-xs ${
+                            flaggedCount > 0 ? 'border-amber-400/50' : 'border-white/10'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white flex flex-wrap items-center gap-1.5">
+                              <span className="truncate">{t.firstName} {t.lastName}</span>
+                              {isTargetAdmin && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">ADMIN</span>
+                              )}
+                              {isBanned && (
+                                <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px]">BANNED</span>
+                              )}
+                              {flaggedCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] inline-flex items-center gap-1">
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  {tr(`შეურაცხმყოფელი (${flaggedCount})`, `Flagged (${flaggedCount})`)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {t.email || '—'} • <span className="font-mono text-slate-300">{t.code}</span> • {t.letters.length} {tr('წერილი', 'letters')}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setAdminInspectTreeCode(adminInspectTreeCode === t.code ? null : t.code)}
+                              className={`px-2 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 ${
+                                adminInspectTreeCode === t.code
+                                  ? 'bg-red-600 border-red-500 text-white'
+                                  : 'bg-[#161F3D] hover:bg-white/10 border-white/15 text-slate-200'
+                              }`}
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>{tr(`წერილები (${t.letters.length})`, `Letters (${t.letters.length})`)}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCurrentTreeCode(t.code);
+                                setCodeInput(t.code);
+                                setActiveTab('tree');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-[#161F3D] hover:bg-white/10 border border-white/15 text-[11px] text-slate-200"
+                            >
+                              {tr('ნახვა', 'View')}
+                            </button>
+                            {!isTargetAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBanEmail(t.email)}
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 ${
+                                  isBanned
+                                    ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-300 hover:bg-emerald-900/60'
+                                    : 'bg-red-950/60 border-red-500/35 text-red-300 hover:bg-red-900/60'
+                                }`}
+                              >
+                                <Ban className="w-3 h-3" />
+                                <span>{isBanned ? tr('განბლოკვა', 'Unban') : tr('ბანი', 'Ban')}</span>
+                              </button>
+                            )}
+                            {!isTargetAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleAdminDeleteTree(t.code)}
+                                className="p-1 rounded-lg bg-[#161F3D] hover:bg-red-950/80 border border-white/15 text-slate-400 hover:text-red-300"
+                                title={tr('ხის წაშლა', 'Delete tree')}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+
+                {/* Selected Tree Letters Inspector */}
+                {adminInspectTreeCode && trees[adminInspectTreeCode] && (
+                  <div className="p-3 rounded-xl bg-[#0B1022]/90 border border-amber-400/30 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-300">
+                        {tr('ხეზე ჩამოკიდებული წერილები:', 'Letters on tree:')} {trees[adminInspectTreeCode].firstName} {trees[adminInspectTreeCode].lastName} ({adminInspectTreeCode})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAdminInspectTreeCode(null)}
+                        className="p-1 rounded text-slate-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {trees[adminInspectTreeCode].letters.length === 0 ? (
+                      <p className="text-[11px] text-slate-400">{tr('ამ ხეზე ჯერ წერილები არ არის.', 'No letters on this tree yet.')}</p>
+                    ) : (
+                      <div className="max-h-48 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                        {trees[adminInspectTreeCode].letters.map((ltr) => {
+                          const matches = findFlaggedWords(`${ltr.message} ${ltr.senderName}`, flaggedWords);
+                          return (
+                            <div
+                              key={ltr.id}
+                              className={`p-2.5 rounded-lg border text-xs flex flex-col gap-1 ${
+                                matches.length > 0
+                                  ? 'bg-red-950/40 border-amber-400/60'
+                                  : 'bg-[#161F3D]/70 border-white/10'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-white">
+                                  {ltr.isAnonymous ? `${tr('ანონიმური', 'Anonymous')} (${ltr.senderName})` : ltr.senderName} • <span className="text-[10px] text-slate-400">{ltr.createdAt}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdminDeleteLetter(adminInspectTreeCode, ltr.id)}
+                                  className="px-2 py-0.5 rounded bg-red-950/70 hover:bg-red-600 text-red-200 text-[10px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  {tr('წაშლა', 'Delete')}
+                                </button>
+                              </div>
+                              <p className="text-slate-200 whitespace-pre-wrap leading-snug">{ltr.message}</p>
+                              {matches.length > 0 && (
+                                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 bg-amber-950/60 border border-amber-400/40 px-2 py-1 rounded">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {tr('გაფრთხილება: შეურაცხმყოფელი სიტყვები:', 'Warning: flagged words:')} {matches.join(', ')}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Flagged Words List Editor */}
+                <div className="p-3 rounded-xl bg-[#0B1022]/85 border border-white/10 flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      {tr(`შეურაცხმყოფელი სიტყვების სია (${flaggedWords.length})`, `Flagged Words List (${flaggedWords.length})`)}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newFlaggedWord}
+                        onChange={(e) => setNewFlaggedWord(e.target.value)}
+                        placeholder={tr('დაამატე სიტყვა...', 'Add word...')}
+                        className="px-2 py-1 text-[11px] rounded-lg bg-[#161F3D] text-white border border-white/15 focus:outline-none focus:ring-1 focus:ring-red-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const w = newFlaggedWord.trim().toLowerCase();
+                          if (!w || flaggedWords.includes(w)) return;
+                          const updated = [...flaggedWords, w];
+                          setFlaggedWords(updated);
+                          setNewFlaggedWord('');
+                          handleSaveSiteSettings(siteSettings, updated);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{tr('დამატება', 'Add')}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+                    {flaggedWords.map((w) => (
+                      <span
+                        key={w}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#161F3D] border border-white/15 text-[10px] text-slate-200"
+                      >
+                        <span>{w}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = flaggedWords.filter((item) => item !== w);
+                            setFlaggedWords(updated);
+                            handleSaveSiteSettings(siteSettings, updated);
+                          }}
+                          className="text-slate-400 hover:text-red-400"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* GDPR Policy Trigger: centered at bottom */}
+        <div className="w-full flex justify-center shrink-0 pt-1 pb-1">
+          <button
+            type="button"
+            onClick={() => setShowGdprModal(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0A0F22]/85 hover:bg-[#161F3D] border border-white/15 text-[10px] font-semibold text-slate-300 hover:text-white backdrop-blur-md transition-colors shadow"
+          >
+            <ShieldCheck className="w-3 h-3 text-emerald-400" />
+            <span>GDPR</span>
+          </button>
+        </div>
       </main>
 
       {/* Letter Detail Modal */}
@@ -2266,7 +3695,7 @@ export default function App() {
           onClick={() => setSelectedLetter(null)}
         >
           <div
-            style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} className="animate-natvra-modal w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#0A0F22] border border-amber-400/40 rounded-2xl shadow-2xl text-slate-100 p-6 relative"
+            className="animate-natvra-modal w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#0A0F22]/95 backdrop-blur-md border border-white/15 rounded-2xl shadow-2xl text-slate-100 p-6 relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -2292,8 +3721,18 @@ export default function App() {
               </div>
             </div>
 
-            {isDec25OrLater ? (
+            {canReadActiveTreeLetters ? (
               <div className="flex flex-col gap-3">
+                {isAdmin && (() => {
+                  const matches = findFlaggedWords(`${selectedLetter.message} ${selectedLetter.senderName}`, flaggedWords);
+                  if (matches.length === 0) return null;
+                  return (
+                    <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-400/50 text-xs text-amber-200 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>{tr('გაფრთხილება: შეურაცხმყოფელი სიტყვები:', 'Warning: flagged words:')} <strong>{matches.join(', ')}</strong></span>
+                    </div>
+                  );
+                })()}
                 <div className="p-3.5 rounded-xl bg-[#161F3D] border border-white/10 text-sm text-slate-100 leading-relaxed whitespace-pre-wrap">
                   {selectedLetter.message}
                 </div>
@@ -2323,11 +3762,25 @@ export default function App() {
                 })()}
               </div>
             ) : (
-              <div className="p-4 rounded-xl bg-[#161F3D] border border-red-500/30 text-center flex flex-col items-center gap-2">
+              <div className="p-4 rounded-xl bg-[#161F3D] border border-red-500/30 text-center flex flex-col items-center gap-2.5">
                 <Lock className="w-6 h-6 text-red-400" />
                 <p className="text-xs sm:text-sm font-semibold text-slate-100">
-                  {tr('წერილი დალუქულია და გაიხსნება 25 დეკემბერს!', 'This letter is sealed until December 25!')}
+                  {!isDec25OrLater
+                    ? tr('წერილი დალუქულია და გაიხსნება 25 დეკემბერს!', 'This letter is sealed until December 25!')
+                    : tr('ეს წერილი პირადია — მისი ნახვა შეუძლია მხოლოდ ამ ნაძვის ხის მფლობელს!', 'This letter is private — only the owner of this tree can read it!')}
                 </p>
+                {isDec25OrLater && !authUser && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLetter(null);
+                      setActiveTab('register');
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    {tr('შესვლა (თუ შენი ხეა)', 'Sign in (if this is your tree)')}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -2341,7 +3794,7 @@ export default function App() {
           onClick={() => setShowWriteModal(false)}
         >
           <div
-            style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} className="animate-natvra-modal w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#0A0F22] border border-amber-400/40 rounded-2xl shadow-2xl text-slate-100 p-5 sm:p-6 relative"
+            className="animate-natvra-modal w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#0A0F22]/95 backdrop-blur-md border border-white/15 rounded-2xl shadow-2xl text-slate-100 p-5 sm:p-6 relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -2520,15 +3973,120 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating GDPR Policy Trigger */}
-      <button
-        type="button"
-        onClick={() => setShowGdprModal(true)}
-        className="fixed bottom-2.5 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0A0F22]/85 hover:bg-[#161F3D] border border-white/15 text-[10px] font-semibold text-slate-300 hover:text-white backdrop-blur-md transition-colors shadow"
-      >
-        <ShieldCheck className="w-3 h-3 text-emerald-400" />
-        <span>GDPR</span>
-      </button>
+
+
+      {/* Password Recovery Modal */}
+      {showRecoveryModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowRecoveryModal(false)}
+        >
+          <div
+            className="animate-natvra-modal w-full max-w-md bg-[#0A0F22]/95 border border-white/15 rounded-2xl shadow-2xl text-slate-100 p-6 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowRecoveryModal(false)}
+              className="absolute right-3 top-3 p-1.5 rounded-lg text-slate-400 hover:text-red-400"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <h3 className="text-base font-bold text-white">{tr('ახალი პაროლის დაყენება', 'Set New Password')}</h3>
+            </div>
+            <form onSubmit={handleCompleteRecovery} className="flex flex-col gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-200 mb-1">{tr('ახალი პაროლი', 'New Password')}</label>
+                <input
+                  type="password"
+                  value={newRecoveryPassword}
+                  onChange={(e) => setNewRecoveryPassword(e.target.value)}
+                  placeholder={tr('მინიმუმ 6 სიმბოლო', 'Min. 6 characters')}
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg bg-[#0B1022] text-white border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-200 mb-1">{tr('გაიმეორე პაროლი', 'Confirm Password')}</label>
+                <input
+                  type="password"
+                  value={confirmRecoveryPassword}
+                  onChange={(e) => setConfirmRecoveryPassword(e.target.value)}
+                  placeholder="••••••"
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg bg-[#0B1022] text-white border border-white/15 focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </div>
+              {recoveryError && (
+                <p className="text-[11px] text-red-300 bg-red-950/60 border border-red-500/30 px-2.5 py-1.5 rounded-lg">
+                  {recoveryError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={recoveryBusy}
+                className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold"
+              >
+                {recoveryBusy ? tr('ინახება...', 'Saving...') : tr('პაროლის განახლება', 'Update Password')}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Social Share Image Modal */}
+      {shareImageCode && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShareImageCode(null)}
+        >
+          <div
+            className="animate-natvra-modal w-full max-w-md bg-[#0A0F22]/95 border border-white/15 rounded-2xl shadow-2xl text-slate-100 p-5 relative flex flex-col gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShareImageCode(null)}
+              className="absolute right-3 top-3 p-1.5 rounded-lg text-slate-400 hover:text-red-400"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-amber-300" />
+              <span>{tr('სოციალური გაზიარების სურათი', 'Social Share Card')}</span>
+            </h3>
+            <div className="w-full aspect-square rounded-xl overflow-hidden border border-white/15 bg-[#070B19] flex items-center justify-center">
+              {shareImageBusy || !shareImageDataUrl ? (
+                <span className="text-xs text-slate-400">{tr('სურათი მზადდება...', 'Generating image...')}</span>
+              ) : (
+                <img src={shareImageDataUrl} alt="Share card" className="w-full h-full object-contain" />
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!shareImageDataUrl}
+                onClick={handleDownloadShareImage}
+                className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#161F3D] hover:bg-white/10 border border-white/15 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                <Download className="w-4 h-4" />
+                <span>{tr('ჩამოტვირთვა', 'Download')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!shareImageDataUrl}
+                onClick={handleNativeShareImage}
+                className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                <Share2 className="w-4 h-4" />
+                <span>{tr('გაზიარება', 'Share')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* GDPR Privacy Policy Modal */}
       {showGdprModal && (
@@ -2537,8 +4095,7 @@ export default function App() {
           onClick={() => setShowGdprModal(false)}
         >
           <div
-            style={{ backgroundImage: `linear-gradient(rgba(10, 15, 34, 0.55), rgba(10, 15, 34, 0.55)), url(${CARD_FRAME_BG})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }}
-            className="animate-natvra-modal w-full max-w-lg max-h-[88dvh] overflow-y-auto bg-[#0A0F22] border border-amber-400/40 rounded-2xl shadow-2xl text-slate-100 p-5 sm:p-6 relative"
+            className="animate-natvra-modal w-full max-w-lg max-h-[88dvh] overflow-y-auto bg-[#0A0F22]/95 backdrop-blur-md border border-white/15 rounded-2xl shadow-2xl text-slate-100 p-5 sm:p-6 relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -2603,6 +4160,17 @@ export default function App() {
                     'თქვენ გაქვთ უფლება მოითხოვოთ თქვენი პერსონალური მონაცემების ნახვა, შესწორება ან სრული წაშლა ნებისმიერ დროს.',
                     'You have the right to request access, correction, or complete deletion of your personal data at any time.'
                   )}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                <div className="font-bold text-amber-300 mb-1">
+                  {tr('5. კონტაქტი', '5. Contact')}
+                </div>
+                <p className="text-slate-300">
+                  {tr('კითხვების ან მონაცემების წაშლის მოთხოვნისთვის მოგვწერეთ: ', 'For questions or data deletion requests, contact us at: ')}
+                  <a href="mailto:support@survilo.ge" className="text-amber-300 hover:text-amber-200 underline font-semibold">
+                    support@survilo.ge
+                  </a>
                 </p>
               </div>
             </div>
