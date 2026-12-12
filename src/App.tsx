@@ -4114,7 +4114,7 @@ export default function App() {
                 <h3 className="text-base font-bold text-white">
                   {tr('კონფიდენციალურობის პოლიტიკა (GDPR)', 'Privacy Policy (GDPR)')}
                 </h3>
-                <p className="text-[11px] text-slate-400">ნატვრა • Natvra.GE</p>
+                <p className="text-[11px] text-slate-400">სურვილო • Survilo.GE</p>
               </div>
             </div>
             <div className="flex flex-col gap-2.5 text-xs text-slate-200 leading-relaxed">
