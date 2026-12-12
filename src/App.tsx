@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Analytics } from '@vercel/analytics/react';
 import {
+  Gift,
+  Snowflake,
+  Candy,
   Sparkles,
   Copy,
   Check,
   Lock,
   Unlock,
+  Mail,
   UserPlus,
   Trees,
   Info,
@@ -15,6 +18,7 @@ import {
   X,
   Search,
   UserX,
+  ArrowRight,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -41,8 +45,9 @@ const SUPABASE_URL = 'https://yhfduzogzgziiywvztpe.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InloZmR1em9nemd6aWl5d3Z6dHBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNjk2ODIsImV4cCI6MjExMjY0NTY4Mn0.BCrAq02GfBgeVGK3I8kxpH51EcX_s6pSs4-WoxFrx-Y';
 const AUTH_STORAGE_KEY = 'natvra_ge_auth_user_v1';
 const LANG_STORAGE_KEY = 'natvra_ge_lang_v1';
+const SENT_COUNTS_STORAGE_KEY = 'natvra_ge_sent_counts_v1';
 type TreeDesignId = 'classic' | 'nordic' | 'geometric' | 'starlight';
-type GiftType = 'snowflake' | 'ornament' | 'candy' | 'other';
+type GiftType = 'snowflake' | 'ornament' | 'candy' | 'other' | 'bell' | 'angel' | 'reindeer' | 'crown';
 
 interface Letter {
   id: string;
@@ -170,53 +175,85 @@ const NIGHT_STARS = Array.from({ length: 36 }, (_, i) => ({
   delay: -(i * 0.35),
 }));
 
-const TREE_DESIGNS: { id: TreeDesignId; name: string; subtitle: string; image: string }[] = [
+const TREE_DESIGNS: { id: TreeDesignId; name: string; subtitle: string; minSent: number; image: string }[] = [
   {
     id: 'classic',
     name: 'კლასიკური',
     subtitle: 'მარტივი იარუსები',
+    minSent: 0,
     image: '/assets/tree-classic.png',
   },
   {
     id: 'nordic',
     name: 'სკანდინავიური',
     subtitle: 'ნაზი კონტური',
+    minSent: 0,
     image: '/assets/tree-nordic.png',
   },
   {
     id: 'geometric',
     name: 'დათოვლილი',
     subtitle: 'თეთრი წიწვები',
+    minSent: 10,
     image: '/assets/tree-snowy.png',
   },
   {
     id: 'starlight',
     name: 'ვარსკვლავა',
     subtitle: 'საზეიმო სპირალი',
+    minSent: 25,
     image: '/assets/tree-starlight.png',
   },
 ];
 
-const GIFT_TYPES: { id: GiftType; label: string; image: string }[] = [
+const GIFT_TYPES: { id: GiftType; label: string; minSent: number; image: string }[] = [
   {
     id: 'snowflake',
     label: 'ფიფქი',
+    minSent: 0,
     image: '/assets/gift-snowflake.png',
   },
   {
     id: 'ornament',
     label: 'სათამაშო',
+    minSent: 0,
     image: '/assets/gift-ornament.png',
   },
   {
     id: 'candy',
     label: 'ტკბილეული',
+    minSent: 0,
     image: '/assets/gift-candy.png',
   },
   {
     id: 'other',
     label: 'სხვა',
+    minSent: 0,
     image: '/assets/gift-other.png',
+  },
+  {
+    id: 'bell',
+    label: 'ოქროს ზარი',
+    minSent: 5,
+    image: '/assets/gift-bell.png',
+  },
+  {
+    id: 'angel',
+    label: 'ანგელოზი',
+    minSent: 10,
+    image: '/assets/gift-angel.png',
+  },
+  {
+    id: 'reindeer',
+    label: 'ირემი',
+    minSent: 25,
+    image: '/assets/gift-reindeer.png',
+  },
+  {
+    id: 'crown',
+    label: 'გვირგვინი',
+    minSent: 50,
+    image: '/assets/gift-crown.png',
   },
 ];
 
@@ -574,6 +611,21 @@ export default function App() {
   });
   const [authMode, setAuthMode] = useState<AuthMode>('register');
   const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [sentCountsByUser, setSentCountsByUser] = useState<Record<string, number>>(() => {
+    try {
+      const saved = localStorage.getItem(SENT_COUNTS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {};
+  });
+  const sentCountKey = authUser?.id || 'guest';
+  const sentLettersCount = sentCountsByUser[sentCountKey] || 0;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SENT_COUNTS_STORAGE_KEY, JSON.stringify(sentCountsByUser));
+    } catch {}
+  }, [sentCountsByUser]);
 
   // Registration / Login Form State
   const [firstName, setFirstName] = useState('');
@@ -1012,6 +1064,16 @@ export default function App() {
 
   const handleUpdateProfileTreeDesign = async (design: TreeDesignId) => {
     if (!authUser) return;
+    const designMeta = TREE_DESIGNS.find((d) => d.id === design);
+    if (designMeta && sentLettersCount < designMeta.minSent) {
+      setToast(
+        tr(
+          `${designMeta.name} ნაძვის ხე გაიხსნება ${designMeta.minSent} წერილის გაგზავნის შემდეგ (გაგზავნილია ${sentLettersCount}/${designMeta.minSent})`,
+          `${designMeta.name} unlocks after sending ${designMeta.minSent} letters (${sentLettersCount}/${designMeta.minSent})`
+        )
+      );
+      return;
+    }
     setTrees((prev) => {
       const t = prev[authUser.treeCode];
       if (!t) return prev;
@@ -1071,6 +1133,16 @@ export default function App() {
     }
     if (message.length > 500) {
       setWriteError(tr('წერილი არ უნდა აღემატებოდეს 500 სიმბოლოს.', 'Message must not exceed 500 characters.'));
+      return;
+    }
+    const giftMeta = GIFT_TYPES.find((g) => g.id === giftType);
+    if (giftMeta && sentLettersCount < giftMeta.minSent) {
+      setWriteError(
+        tr(
+          `საჩუქარი „${giftMeta.label}“ გაიხსნება ${giftMeta.minSent} წერილის გაგზავნის შემდეგ.`,
+          `Gift "${giftMeta.label}" unlocks after sending ${giftMeta.minSent} letters.`
+        )
+      );
       return;
     }
     const trimmedYt = youtubeUrl.trim();
@@ -1167,6 +1239,10 @@ export default function App() {
         ...prev[normalizedCode],
         letters: [...prev[normalizedCode].letters, newLetter],
       },
+    }));
+    setSentCountsByUser((prev) => ({
+      ...prev,
+      [sentCountKey]: (prev[sentCountKey] || 0) + 1,
     }));
 
     setMessage('');
@@ -1364,7 +1440,7 @@ export default function App() {
                 lang === 'ka' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
               }`}
             >
-              ქარ
+              KA
             </button>
             <button
               type="button"
@@ -1646,21 +1722,43 @@ export default function App() {
                   </span>
                   <div className="grid grid-cols-2 gap-2 flex-1">
                     {TREE_DESIGNS.map((d) => {
-                      const selected = selectedDesign === d.id;
+                      const unlocked = sentLettersCount >= d.minSent;
+                      const selected = selectedDesign === d.id && unlocked;
                       return (
                         <button
                           key={d.id}
                           type="button"
-                          onClick={() => setSelectedDesign(d.id)}
-                          className={`p-2 rounded-xl border text-center flex flex-col items-center justify-center transition-all ${
-                            selected
+                          onClick={() => {
+                            if (!unlocked) {
+                              setToast(
+                                tr(
+                                  `${d.name} იხსნება ${d.minSent} წერილის გაგზავნის შემდეგ`,
+                                  `${d.name} unlocks after ${d.minSent} sent letters`
+                                )
+                              );
+                              return;
+                            }
+                            setSelectedDesign(d.id);
+                          }}
+                          className={`relative p-2 rounded-xl border text-center flex flex-col items-center justify-center transition-all ${
+                            !unlocked
+                              ? 'border-white/10 bg-[#0B1022]/75 opacity-60 cursor-not-allowed'
+                              : selected
                               ? 'border-red-500 bg-red-950/60 ring-2 ring-red-500/40'
                               : 'border-white/10 bg-[#161F3D]/70 hover:border-red-500/40'
                           }`}
                         >
+                          {!unlocked && (
+                            <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 border border-amber-400/40 text-amber-300 text-[9px] font-bold">
+                              <Lock className="w-2.5 h-2.5" />
+                              {d.minSent} {tr('წერ.', 'Ltr.')}
+                            </span>
+                          )}
                           <TreeIllustration design={d.id} compact />
                           <span className="text-xs font-semibold text-slate-100 mt-1">{d.name}</span>
-                          <span className="text-[10px] text-slate-400">{d.subtitle}</span>
+                          <span className="text-[10px] text-slate-400">
+                            {unlocked ? d.subtitle : tr(`მინ. ${d.minSent} წერილი`, `Min ${d.minSent} letters`)}
+                          </span>
                         </button>
                       );
                     })}
@@ -1729,16 +1827,20 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
-                      <div className="text-[11px] text-slate-400">{tr('მიღებული წერილები', 'Received Letters')}</div>
-                      <div className="text-lg font-bold text-white">{letterCount} {tr('საჩუქარი', 'Gifts')}</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                      <div className="text-[10px] text-slate-400">{tr('მიღებული', 'Received')}</div>
+                      <div className="text-base font-bold text-white">{letterCount}</div>
                     </div>
-                    <div className="p-3 rounded-xl bg-[#161F3D]/85 border border-white/10">
-                      <div className="text-[11px] text-slate-400">{tr('სტატუსი', 'Status')}</div>
-                      <div className="text-sm font-bold text-emerald-400 flex items-center gap-1 mt-0.5">
-                        {isDec25OrLater ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-red-400" />}
-                        <span>{isDec25OrLater ? tr('გახსნილია', 'Unlocked') : tr('25 დეკემბრამდე', 'Locked til Dec 25')}</span>
+                    <div className="p-2.5 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                      <div className="text-[10px] text-slate-400">{tr('გაგზავნილი', 'Sent')}</div>
+                      <div className="text-base font-bold text-amber-300">{sentLettersCount}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#161F3D]/85 border border-white/10">
+                      <div className="text-[10px] text-slate-400">{tr('სტატუსი', 'Status')}</div>
+                      <div className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 mt-1">
+                        {isDec25OrLater ? <Unlock className="w-3 h-3 shrink-0" /> : <Lock className="w-3 h-3 text-red-400 shrink-0" />}
+                        <span className="truncate">{isDec25OrLater ? tr('გახსნილი', 'Open') : tr('25 დეკ.', 'Dec 25')}</span>
                       </div>
                     </div>
                   </div>
@@ -1762,20 +1864,34 @@ export default function App() {
                   <span className="text-xs font-semibold text-slate-200">{tr('შეცვალე ნაძვის ხის დიზაინი', 'Change Tree Design')}</span>
                   <div className="grid grid-cols-2 gap-2">
                     {TREE_DESIGNS.map((d) => {
+                      const unlocked = sentLettersCount >= d.minSent;
                       const selected = (myTree?.treeDesign || 'classic') === d.id;
                       return (
                         <button
                           key={d.id}
                           type="button"
                           onClick={() => handleUpdateProfileTreeDesign(d.id)}
-                          className={`p-2 rounded-xl border text-center flex flex-col items-center justify-center transition-all ${
-                            selected
+                          className={`relative p-2 rounded-xl border text-center flex flex-col items-center justify-center transition-all ${
+                            !unlocked
+                              ? 'border-white/10 bg-[#0B1022]/75 opacity-60 cursor-not-allowed'
+                              : selected
                               ? 'border-red-500 bg-red-950/60 ring-2 ring-red-500/40'
                               : 'border-white/10 bg-[#161F3D]/70 hover:border-red-500/40'
                           }`}
                         >
+                          {!unlocked && (
+                            <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 border border-amber-400/40 text-amber-300 text-[9px] font-bold">
+                              <Lock className="w-2.5 h-2.5" />
+                              {sentLettersCount}/{d.minSent}
+                            </span>
+                          )}
                           <TreeIllustration design={d.id} compact />
                           <span className="text-xs font-semibold text-slate-100 mt-1">{d.name}</span>
+                          {!unlocked && (
+                            <span className="text-[10px] text-amber-300/90">
+                              {tr(`გააგზავნე ${d.minSent} წერილი`, `Send ${d.minSent} letters`)}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -2080,25 +2196,50 @@ export default function App() {
 
               {/* Gift Type Selector */}
               <div>
-                <span className="block text-[11px] font-medium text-slate-200 mb-1">
-                  {tr('აირჩიე საჩუქრის ტიპი', 'Choose Gift Type')}
-                </span>
-                <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[11px] font-medium text-slate-200">
+                    {tr('აირჩიე საჩუქრის ტიპი', 'Choose Gift Type')}
+                  </span>
+                  <span className="text-[10px] font-semibold text-amber-300">
+                    {tr(`გაგზავნილი წერილები: ${sentLettersCount}`, `Sent letters: ${sentLettersCount}`)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                   {GIFT_TYPES.map((g) => {
-                    const active = giftType === g.id;
+                    const unlocked = sentLettersCount >= g.minSent;
+                    const active = giftType === g.id && unlocked;
                     return (
                       <button
                         key={g.id}
                         type="button"
-                        onClick={() => setGiftType(g.id)}
-                        className={`flex flex-col sm:flex-row items-center justify-center gap-1 py-1.5 sm:py-2 px-1.5 rounded-lg border text-[11px] sm:text-xs font-medium transition-all ${
-                          active
+                        onClick={() => {
+                          if (!unlocked) {
+                            setToast(
+                              tr(
+                                `„${g.label}“ გაიხსნება ${g.minSent} წერილის გაგზავნის შემდეგ (${sentLettersCount}/${g.minSent})`,
+                                `"${g.label}" unlocks after sending ${g.minSent} letters (${sentLettersCount}/${g.minSent})`
+                              )
+                            );
+                            return;
+                          }
+                          setGiftType(g.id);
+                        }}
+                        className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-lg border text-[11px] font-medium transition-all ${
+                          !unlocked
+                            ? 'bg-[#0B1022]/75 text-slate-400 border-white/10 opacity-60 cursor-not-allowed'
+                            : active
                             ? 'bg-red-600 text-white border-red-600 shadow-sm'
                             : 'bg-[#161F3D] text-slate-200 border-white/15 hover:bg-red-950/60 hover:text-red-300'
                         }`}
                       >
-                        <GiftIcon type={g.id} className="w-6 h-6 shrink-0 rounded-md p-0.5" />
-                        <span>{g.label}</span>
+                        {!unlocked && (
+                          <span className="absolute top-1 right-1 inline-flex items-center gap-0.5 px-1 py-[1px] rounded-full bg-black/75 border border-amber-400/40 text-amber-300 text-[8px] font-bold">
+                            <Lock className="w-2 h-2" />
+                            {g.minSent}
+                          </span>
+                        )}
+                        <GiftIcon type={g.id} className="w-7 h-7 shrink-0 rounded-md p-0.5" />
+                        <span className="truncate max-w-full">{g.label}</span>
                       </button>
                     );
                   })}
@@ -2190,7 +2331,6 @@ export default function App() {
           <span>{toast}</span>
         </div>
       )}
-      <Analytics />
     </div>
   );
 }
