@@ -1,15 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Analytics } from '@vercel/analytics/react';
 import {
-  Gift,
-  Snowflake,
-  Candy,
   Sparkles,
   Copy,
   Check,
   Lock,
   Unlock,
-  Mail,
   UserPlus,
   Trees,
   Info,
@@ -19,7 +15,6 @@ import {
   X,
   Search,
   UserX,
-  ArrowRight,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -1369,7 +1364,7 @@ export default function App() {
                 lang === 'ka' ? 'bg-red-600 text-white' : 'text-slate-300 hover:text-white'
               }`}
             >
-              KA
+              ქარ
             </button>
             <button
               type="button"
