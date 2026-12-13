@@ -66,12 +66,12 @@ interface AuthUser {
   treeCode: string;
 }
 
-const SUPABASE_URL = 'https://yhfduzogzgziiywvztpe.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InloZmR1em9nemd6aWl5d3Z6dHBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNjk2ODIsImV4cCI6MjExMjY0NTY4Mn0.BCrAq02GfBgeVGK3I8kxpH51EcX_s6pSs4-WoxFrx-Y';
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 const AUTH_STORAGE_KEY = 'natvra_ge_auth_user_v1';
 const LANG_STORAGE_KEY = 'natvra_ge_lang_v1';
 const SENT_COUNTS_STORAGE_KEY = 'natvra_ge_sent_counts_v1';
-const ADMIN_EMAIL = 'gerlianidemetre@gmail.com';
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase();
 const SITE_SETTINGS_STORAGE_KEY = 'survilo_site_settings_v1';
 const BANNED_EMAILS_STORAGE_KEY = 'survilo_banned_emails_v1';
 const FLAGGED_WORDS_STORAGE_KEY = 'survilo_flagged_words_v1';
@@ -971,7 +971,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const isAdmin = !!authUser && authUser.email.trim().toLowerCase() === ADMIN_EMAIL;
+  const isAdmin = !!authUser && !!ADMIN_EMAIL && authUser.email.trim().toLowerCase() === ADMIN_EMAIL;
   const isCurrentUserBanned = !!authUser && !isAdmin && bannedEmails.includes(authUser.email.trim().toLowerCase());
 
   useEffect(() => {
@@ -1219,7 +1219,7 @@ export default function App() {
     e.preventDefault();
     setRegError('');
 
-    if (!siteSettings.registrationOpen && email.trim().toLowerCase() !== ADMIN_EMAIL) {
+    if (!siteSettings.registrationOpen && (!ADMIN_EMAIL || email.trim().toLowerCase() !== ADMIN_EMAIL)) {
       setRegError(tr('რეგისტრაცია დროებით შეჩერებულია ადმინისტრაციის მიერ.', 'Registration is temporarily closed by administration.'));
       return;
     }
@@ -1470,7 +1470,7 @@ export default function App() {
 
   const handleToggleBanEmail = async (targetEmail: string) => {
     const norm = targetEmail.trim().toLowerCase();
-    if (!norm || norm === ADMIN_EMAIL) return;
+    if (!norm || (ADMIN_EMAIL && norm === ADMIN_EMAIL)) return;
     const isCurrentlyBanned = bannedEmails.includes(norm);
     setBannedEmails((prev) =>
       isCurrentlyBanned ? prev.filter((e) => e !== norm) : [...prev, norm]
@@ -3303,7 +3303,7 @@ export default function App() {
             )}
           </div>
         )}
-        {/* TAB 5: ADMIN PANEL (ONLY FOR gerlianidemetre@gmail.com) */}
+        {/* TAB 5: ADMIN PANEL (ONLY FOR ADMIN_EMAIL) */}
         {activeTab === 'admin' && isAdmin && (
           <div key="tab-admin" className="animate-natvra-tab w-full max-w-5xl max-h-[84dvh] overflow-y-auto bg-[#0A0F22]/90 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] text-slate-100 p-5 sm:p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
@@ -4087,7 +4087,6 @@ export default function App() {
           </div>
         </div>
       )}
-    
 
       {/* GDPR Privacy Policy Modal */}
       {showGdprModal && (
@@ -4115,7 +4114,7 @@ export default function App() {
                 <h3 className="text-base font-bold text-white">
                   {tr('კონფიდენციალურობის პოლიტიკა (GDPR)', 'Privacy Policy (GDPR)')}
                 </h3>
-                <p className="text-[11px] text-slate-400">სურვილო • Survilo.GE</p>
+                <p className="text-[11px] text-slate-400">ნატვრა • Natvra.GE</p>
               </div>
             </div>
             <div className="flex flex-col gap-2.5 text-xs text-slate-200 leading-relaxed">
